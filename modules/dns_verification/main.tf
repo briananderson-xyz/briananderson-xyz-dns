@@ -8,13 +8,13 @@ terraform {
 }
 
 resource "cloudflare_dns_record" "verification" {
-  for_each = var.verification_records
+  for_each = toset(keys(var.verification_records))
 
   zone_id = var.zone_id
-  name    = each.value.name
+  name    = var.verification_records[each.key].name
   type    = "TXT"
-  content = each.value.value
+  content = var.verification_records[each.key].value
   proxied = false
-  ttl     = try(each.value.ttl, 3600)
-  comment = try(each.value.comment, "Domain verification record")
+  ttl     = try(var.verification_records[each.key].ttl, 3600)
+  comment = try(var.verification_records[each.key].comment, "Domain verification record")
 }

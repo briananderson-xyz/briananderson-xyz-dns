@@ -1,6 +1,5 @@
 # Terraform
 .terraform/
-.terraform.lock.hcl
 *.tfstate
 *.tfstate.backup
 *.tfvars
@@ -48,3 +47,11 @@ desktop.ini
 *.swp
 *.swo
 *~
+*.tfvars.json
+*.tfstate.*
+*.tfbackend
+*.plan
+tfplan.*
+gha-creds-*.json
+*.tfplan.json
+__pycache__/

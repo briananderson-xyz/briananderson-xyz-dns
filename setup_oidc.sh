@@ -1,199 +1,59 @@
-#!/bin/bash
-# Setup GCP Workload Identity Federation for GitHub OIDC
+#!/usr/bin/env bash
+# Create a dedicated, repository-bound identity for DNS state.
+set -euo pipefail
+umask 077
 
-set -e
+: "${PROJECT_ID:?Set PROJECT_ID to the state bucket project}"
+: "${DNS_STATE_BUCKET:?Set DNS_STATE_BUCKET to the existing state bucket name}"
+: "${GITHUB_REPOSITORY:?Set GITHUB_REPOSITORY to owner/repository}"
+number=$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')
+bucket_project=$(gcloud storage buckets describe "gs://$DNS_STATE_BUCKET" --format='value(project_number)')
+[[ "$bucket_project" == "$number" ]] || { echo "State bucket project mismatch" >&2; exit 1; }
 
-# Colors for output
-RED='\033[0;31m'
-GREEN='\033[0;32m'
-YELLOW='\033[1;33m'
-NC='\033[0m' # No Color
+repo_id=$(gh api "repos/$GITHUB_REPOSITORY" --jq .id)
+owner_id=$(gh api "repos/$GITHUB_REPOSITORY" --jq .owner.id)
+[[ "$repo_id" =~ ^[0-9]+$ && "$owner_id" =~ ^[0-9]+$ ]]
+pool="dns-${repo_id}"
+provider=main
+sa_name="dns-state-${repo_id}"
+sa="$sa_name@$PROJECT_ID.iam.gserviceaccount.com"
+path="projects/$number/locations/global/workloadIdentityPools/$pool"
+scope=(--location=global --project="$PROJECT_ID")
+workflow="$GITHUB_REPOSITORY/.github/workflows/terraform.yml@refs/heads/main"
+condition="assertion.repository_id == '$repo_id' && assertion.repository_owner_id == '$owner_id' && assertion.ref == 'refs/heads/main' && assertion.workflow_ref == '$workflow' && assertion.event_name in ['push','workflow_dispatch']"
+mapping="google.subject=assertion.sub,attribute.repository_id=assertion.repository_id"
 
-echo -e "${GREEN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
-echo -e "${GREEN}  GCP Workload Identity Federation Setup${NC}"
-echo -e "${GREEN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
-echo ""
-
-# Check if gcloud is installed
-if ! command -v gcloud &> /dev/null; then
-    echo -e "${RED}❌ gcloud not found! Please install Google Cloud SDK.${NC}"
-    exit 1
+if ! gcloud iam service-accounts describe "$sa" --project="$PROJECT_ID" >/dev/null 2>&1; then
+  gcloud iam service-accounts create "$sa_name" --project="$PROJECT_ID" --display-name="DNS state deployment"
 fi
-
-# Get current project
-PROJECT_ID=$(gcloud config get-value project 2>/dev/null)
-if [ -z "$PROJECT_ID" ]; then
-    echo -e "${YELLOW}⚠️  No project set. Please run:${NC}"
-    echo -e "   gcloud config set project YOUR_PROJECT_ID"
-    echo ""
-    read -p "Enter your GCP Project ID: " PROJECT_ID
-    if [ -z "$PROJECT_ID" ]; then
-        echo -e "${RED}❌ Project ID is required!${NC}"
-        exit 1
-    fi
-    gcloud config set project "$PROJECT_ID"
+if ! gcloud iam workload-identity-pools describe "$pool" "${scope[@]}" >/dev/null 2>&1; then
+  gcloud iam workload-identity-pools create "$pool" "${scope[@]}" --display-name="DNS main workflow"
 fi
-
-echo -e "${GREEN}✅ Using GCP Project: ${PROJECT_ID}${NC}"
-echo ""
-
-# Configuration variables
-POOL_ID="github-oidc-pool"
-PROVIDER_ID="github-provider"
-SERVICE_ACCOUNT="terraform-state-sa"
-DISPLAY_NAME="Terraform State Management"
-DESCRIPTION="Service account for Terraform state management via GitHub OIDC"
-
-echo -e "${GREEN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
-echo -e "${GREEN}Step 1: Create Service Account${NC}"
-echo -e "${GREEN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
-
-# Check if service account exists
-if gcloud iam service-accounts describe "$SERVICE_ACCOUNT@$PROJECT_ID.iam.gserviceaccount.com" &>/dev/null; then
-    echo -e "${YELLOW}⚠️  Service account $SERVICE_ACCOUNT already exists${NC}"
-else
-    gcloud iam service-accounts create "$SERVICE_ACCOUNT" \
-        --display-name="$DISPLAY_NAME" \
-        --description="$DESCRIPTION"
-    echo -e "${GREEN}✅ Service account created: $SERVICE_ACCOUNT${NC}"
+providers=(gcloud iam workload-identity-pools providers)
+provider_args=("${scope[@]}" --workload-identity-pool="$pool")
+operation=create-oidc
+if "${providers[@]}" describe "$provider" "${provider_args[@]}" >/dev/null 2>&1; then
+  operation=update-oidc
 fi
+"${providers[@]}" "$operation" "$provider" "${provider_args[@]}" \
+  --issuer-uri=https://token.actions.githubusercontent.com \
+  --attribute-mapping="$mapping" --attribute-condition="$condition" >/dev/null
+gcloud iam service-accounts add-iam-policy-binding "$sa" --project="$PROJECT_ID" \
+  --role=roles/iam.workloadIdentityUser \
+  --member="principalSet://iam.googleapis.com/$path/attribute.repository_id/$repo_id" >/dev/null
 
-SA_EMAIL="$SERVICE_ACCOUNT@$PROJECT_ID.iam.gserviceaccount.com"
-
-echo ""
-echo -e "${GREEN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
-echo -e "${GREEN}Step 2: Grant Storage Admin Role${NC}"
-echo -e "${GREEN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
-
-gcloud projects add-iam-policy-binding "$PROJECT_ID" \
-    --member="serviceAccount:$SA_EMAIL" \
-    --role="roles/storage.admin"
-
-echo -e "${GREEN}✅ Service account granted storage.admin role${NC}"
-
-echo ""
-echo -e "${GREEN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
-echo -e "${GREEN}Step 3: Create Workload Identity Pool${NC}"
-echo -e "${GREEN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
-
-if gcloud iam workload-identity-pools describe "$POOL_ID" --location="global" &>/dev/null; then
-    echo -e "${YELLOW}⚠️  Workload identity pool $POOL_ID already exists${NC}"
-else
-    gcloud iam workload-identity-pools create "$POOL_ID" \
-        --location="global" \
-        --display-name="GitHub OIDC Pool" \
-        --description="GitHub OIDC pool for Terraform state"
-    echo -e "${GREEN}✅ Workload identity pool created: $POOL_ID${NC}"
+# The bucket can also hold unrelated state. List access is bucket-wide, but
+# restrict object reads, writes and lock deletion to this backend prefix.
+gcloud storage buckets add-iam-policy-binding "gs://$DNS_STATE_BUCKET" \
+  --member="serviceAccount:$sa" --role=roles/storage.objectAdmin \
+  --condition="title=dns-state,expression=resource.name.startsWith('projects/_/buckets/$DNS_STATE_BUCKET/objects/dns/prod/')" >/dev/null
+role_id="dnsStateList${repo_id}"
+if ! gcloud iam roles describe "$role_id" --project="$PROJECT_ID" >/dev/null 2>&1; then
+  gcloud iam roles create "$role_id" --project="$PROJECT_ID" \
+    --title="List Terraform state objects" --permissions=storage.objects.list --stage=GA >/dev/null
 fi
-
-echo ""
-echo -e "${GREEN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
-echo -e "${GREEN}Step 4: Create OIDC Provider${NC}"
-echo -e "${GREEN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
-
-# Get GitHub Organization/Repository info
-echo ""
-echo -e "${YELLOW}GitHub Configuration${NC}"
-echo -e "You can configure OIDC at organization or repository level."
-echo ""
-echo -e "Options:"
-echo -e "  1. Organization level (recommended) - Applies to all repos in org"
-echo -e "  2. Repository level - Applies only to this repo"
-echo ""
-read -p "Which level do you want? (org/repo) [org]: " LEVEL
-LEVEL=${LEVEL:-org}
-
-if [ "$LEVEL" = "org" ]; then
-    read -p "Enter your GitHub Organization name: " GITHUB_ORG
-    if [ -z "$GITHUB_ORG" ]; then
-        echo -e "${RED}❌ GitHub Organization name is required!${NC}"
-        exit 1
-    fi
-    SUBJECT="repo:${GITHUB_ORG}/*:${GITHUB_ORG}:*"
-    echo -e "${GREEN}✅ Configured for GitHub Organization: ${GITHUB_ORG}${NC}"
-    echo -e "${GREEN}   Subject: ${SUBJECT}${NC}"
-else
-    read -p "Enter your GitHub username: " GITHUB_USER
-    read -p "Enter your repository name: " GITHUB_REPO
-    if [ -z "$GITHUB_USER" ] || [ -z "$GITHUB_REPO" ]; then
-        echo -e "${RED}❌ GitHub username and repository name are required!${NC}"
-        exit 1
-    fi
-    SUBJECT="repo:${GITHUB_USER}/${GITHUB_REPO}:ref:refs/heads/main"
-    echo -e "${GREEN}✅ Configured for repository: ${GITHUB_USER}/${GITHUB_REPO}${NC}"
-    echo -e "${GREEN}   Subject: ${SUBJECT}${NC}"
-fi
-
-echo ""
-echo -e "${YELLOW}⚠️  Creating provider may take 1-2 minutes...${NC}"
-
-if gcloud iam workload-identity-pools providers describe "$PROVIDER_ID" \
-    --location="global" \
-    --workload-identity-pool="$POOL_ID" &>/dev/null; then
-    echo -e "${YELLOW}⚠️  OIDC provider already exists${NC}"
-    echo -e "${YELLOW}   Run: gcloud iam workload-identity-pools providers describe ...${NC}"
-else
-    gcloud iam workload-identity-pools providers create-oidc "$PROVIDER_ID" \
-        --location="global" \
-        --workload-identity-pool="$POOL_ID" \
-        --display-name="GitHub OIDC Provider" \
-        --description="GitHub OIDC provider for Terraform" \
-        --attribute-mapping="google.subject=assertion.sub" \
-        --attribute-condition="assertion.sub=='${SUBJECT}'"
-    echo -e "${GREEN}✅ OIDC provider created: $PROVIDER_ID${NC}"
-fi
-
-echo ""
-echo -e "${GREEN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
-echo -e "${GREEN}Step 5: Allow Service Account to Impersonate${NC}"
-echo -e "${GREEN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
-
-gcloud iam service-accounts add-iam-policy-binding "$SA_EMAIL" \
-    --role="roles/iam.workloadIdentityUser" \
-    --member="principalSet://iam.googleapis.com/projects/${PROJECT_ID}/locations/global/workloadIdentityPools/${POOL_ID}/subject/${SUBJECT}"
-
-echo -e "${GREEN}✅ Service account can now impersonate via GitHub OIDC${NC}"
-
-echo ""
-echo -e "${GREEN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
-echo -e "${GREEN}Configuration Complete!${NC}"
-echo -e "${GREEN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
-echo ""
-
-echo -e "${GREEN}Workload Identity Federation Details:${NC}"
-echo -e "  Provider URL: https://token.actions.githubusercontent.com${NC}"
-echo -e "  Pool ID: ${POOL_ID}${NC}"
-echo -e "  Provider ID: ${PROVIDER_ID}${NC}"
-echo -e "  Service Account: ${SA_EMAIL}${NC}"
-echo ""
-
-echo -e "${GREEN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
-echo -e "${GREEN}Next Steps${NC}"
-echo -e "${GREEN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
-echo ""
-echo -e "${GREEN}1. Update GitHub Actions workflow to use OIDC${NC}"
-echo -e "${GREEN}2. No need for GOOGLE_APPLICATION_CREDENTIALS secret anymore!${NC}"
-echo -e "${GREEN}3. Configure required GitHub Secrets:${NC}"
-echo -e "   GCP_WIF_PROVIDER"
-echo -e "   GCP_WIF_SA_EMAIL"
-echo -e "   CLOUDFLARE_API_TOKEN"
-echo -e "   CLOUDFLARE_ZONE_ID"
-echo -e "   CLOUDFLARE_ACCOUNT_ID"
-echo -e "   MCP_GATEWAY_TOKEN"
-echo -e "   ORIGIN_VERIFY_TOKEN_PROD"
-echo -e "   ORIGIN_VERIFY_TOKEN_DEV"
-echo ""
-echo -e "${GREEN}4. Create GCS buckets:${NC}"
-echo -e "   gsutil mb -l us-central1 gs://terraform-state-dev"
-echo -e "   gsutil mb -l us-central1 gs://terraform-state-prod"
-echo ""
-echo -e "${GREEN}5. Push to GitHub to trigger workflow!${NC}"
-echo ""
-
-echo -e "${YELLOW}⚠️  Save these values for GitHub Actions configuration:${NC}"
-echo ""
-echo -e "${YELLOW}PROJECT_ID=${PROJECT_ID}${NC}"
-echo -e "${YELLOW}POOL_ID=${POOL_ID}${NC}"
-echo -e "${YELLOW}PROVIDER_ID=${PROVIDER_ID}${NC}"
-echo -e "${YELLOW}SERVICE_ACCOUNT_EMAIL=${SA_EMAIL}${NC}"
-echo ""
+gcloud storage buckets add-iam-policy-binding "gs://$DNS_STATE_BUCKET" \
+  --member="serviceAccount:$sa" --role="projects/$PROJECT_ID/roles/$role_id" --condition=None >/dev/null
+printf '%s' "$path/providers/$provider" | gh secret set DNS_WIF_PROVIDER --repo "$GITHUB_REPOSITORY"
+printf '%s' "$sa" | gh secret set DNS_WIF_SA_EMAIL --repo "$GITHUB_REPOSITORY"
+printf '%s' "$DNS_STATE_BUCKET" | gh secret set DNS_STATE_BUCKET --repo "$GITHUB_REPOSITORY"

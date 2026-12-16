@@ -31,8 +31,9 @@ module "api_worker" {
 
   account_id              = var.cloudflare_account_id
   zone_id                 = var.cloudflare_zone_id
-  chat_function_url       = local.api_worker.chat_function_url
-  fit_finder_function_url = local.api_worker.fit_finder_function_url
+  chat_function_url       = var.deployment.origins.prod.chat_function_url
+  fit_finder_function_url = var.deployment.origins.prod.fit_finder_function_url
+  burst_namespace_id      = "71201"
   origin_verify_token     = var.origin_verify_token_prod
 }
 
@@ -41,8 +42,9 @@ module "api_worker_dev" {
 
   account_id              = var.cloudflare_account_id
   zone_id                 = var.cloudflare_zone_id
-  chat_function_url       = local.api_worker_dev.chat_function_url
-  fit_finder_function_url = local.api_worker_dev.fit_finder_function_url
+  chat_function_url       = var.deployment.origins.dev.chat_function_url
+  fit_finder_function_url = var.deployment.origins.dev.fit_finder_function_url
+  burst_namespace_id      = "71202"
   origin_verify_token     = var.origin_verify_token_dev
   script_name             = "api-proxy-dev"
   route_pattern           = "api-dev.briananderson.xyz/*"
@@ -64,29 +66,8 @@ module "dns_tunnel" {
   account_id  = var.cloudflare_account_id
   zone_id     = var.cloudflare_zone_id
   domain      = "briananderson.xyz"
-  tunnel_name = "brian-media"
-  services = {
-    "affine-mcp" = {
-      hostname    = "affine-mcp"
-      service_url = "http://localhost:3011"
-      access = {
-        enabled            = true
-        service_token_name = "affine-mcp-ai-clients"
-        allowed_emails     = ["brian@briananderson.xyz"]
-        session_duration   = "24h"
-      }
-    }
-    "firecrawl-mcp" = {
-      hostname    = "firecrawl-mcp"
-      service_url = "http://localhost:3000"
-      access = {
-        enabled            = true
-        service_token_name = "firecrawl-mcp-ai-clients"
-        allowed_emails     = ["brian@briananderson.xyz"]
-        session_duration   = "24h"
-      }
-    }
-  }
+  tunnel_name = var.deployment.tunnel_name
+  services    = var.deployment.services
 }
 
 module "mcp_gateway" {

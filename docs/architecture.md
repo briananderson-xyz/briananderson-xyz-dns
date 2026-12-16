@@ -1,65 +1,24 @@
 # Architecture
 
-## Overview
+The root configuration wires public DNS records from `records.tf` and private deployment values into these modules.
 
-This project manages DNS records, zone settings, and a Cloudflare Workers proxy for `briananderson.xyz` using Terraform with the Cloudflare provider (v5). Infrastructure state is stored in a GCS bucket, and CI/CD runs via GitHub Actions with OIDC authentication (no long-lived credentials).
+| Module | Responsibility |
+| --- | --- |
+| dns_web | Web records |
+| dns_mail | Mail routing and authentication |
+| dns_verification | Public domain ownership checks |
+| dns_homelab | Optional direct host records, empty by default |
+| zone_settings | HTTPS enforcement and redirect rules |
+| api_worker | Separate dev and production API routes, limits and KV namespaces |
+| dns_tunnel | Shared tunnel with an explicit catch-all 404 and service-specific Access policies |
+| mcp_gateway | Bearer-authenticated gateway with private routing and an allowlist of forwarded headers |
 
-## Module Breakdown
+The website’s public MCP endpoint runs through the API Worker. The separate gateway serves configured private services. The gateway receives an empty route map by default. A change to that map needs a private input, especially when it contains authentication headers.
 
-| Module | What It Manages | Key Resource Types |
-|--------|----------------|-----------------|
-| `dns_web` | Websites, apps, subdomains | A, CNAME |
-| `dns_mail` | Gmail/Google Workspace email routing | MX, TXT (DKIM, SPF, DMARC) |
-| `dns_homelab` | Self-hosted services | A, AAAA |
-| `dns_verification` | Domain ownership proofs | TXT |
-| `api_worker` | Cloudflare Workers proxy to Cloud Run | Worker scripts, routes, DNS |
-| `zone_settings` | HTTPS enforcement, www redirect | Zone settings, redirect rulesets |
+## State and deployment
 
-## Key Files
+GCS stores Terraform state under the existing DNS prefix. The backend uses native locking. A deployment waits for the lock and running deployments finish before the next one starts. Investigate the lock owner before manual recovery.
 
-| File | Purpose |
-|------|---------|
-| `records.tf` | All DNS record and service definitions (locals) |
-| `main.tf` | Wires modules together |
-| `variables.tf` | Secret inputs only (API token, zone/account IDs) |
-| `backend.tf` | GCS remote state configuration |
+State files, plans and provider diagnostics can contain secrets, including values marked sensitive. Keep them private. The workflow uses a temporary directory for the plan and discards it on exit. Public summaries omit resource instance keys, identifiers, values and provider output. A digest binds the intended resource changes to the main commit.
 
-## Authentication Flow (CI/CD)
-
-```
-GitHub Actions
-  -> Requests OIDC token from GitHub
-  -> Exchanges for GCP access token (15 min lifetime) via Workload Identity Federation
-  -> Authenticates to GCS for Terraform state
-  -> Uses TF_VAR_ secrets for Cloudflare API access
-```
-
-No service account keys are stored anywhere. See [secrets-setup.md](secrets-setup.md) for configuration.
-
-## State Management
-
-- State is stored in a GCS bucket with versioning enabled for rollback
-- State files contain sensitive data and are never committed to git
-- All Terraform runs (local and CI) use the same remote state
-
-## Adding a New DNS Record
-
-1. Add the record definition to `records.tf` in the appropriate locals block
-2. The locals are passed to modules in `main.tf` — see module `variables.tf` for the expected shape
-3. Run `terraform plan` to preview, `terraform apply` to deploy
-4. Or push to a branch and let CI/CD handle it
-
-## Adding a New Module
-
-1. Create `modules/<module_name>/` with `main.tf`, `variables.tf`, `outputs.tf`
-2. Wire it up in `main.tf`
-3. If the module needs record data, add a locals block in `records.tf`
-4. If the module needs secrets, add variables to `variables.tf`
-
-## Setting Up From Scratch
-
-1. Install Terraform (>= 1.5.0)
-2. Create a GCS bucket for state storage (see [secrets-setup.md](secrets-setup.md))
-3. Configure GitHub Secrets (8 secrets required)
-4. Create local `terraform.tfvars` with credentials
-5. `terraform init && terraform plan && terraform apply`
+The main workflow uses Google Workload Identity Federation for state access. Cloudflare still requires API credentials. See [credential setup](secrets-setup.md) for provisioning and access limits.

@@ -1,4 +1,4 @@
-# AGENTS.md — Project Rules for All AI Agents
+# Repository Agent Guide
 
 This file defines rules for any AI agent (Copilot, Claude, Cursor, Codex, etc.) operating in this repository.
 
@@ -38,19 +38,15 @@ This is a public-facing Terraform project managing DNS records for `briananderso
 
 ## Development Patterns
 
-- Terraform 1.11+ with Cloudflare provider (v5)
-- GCS backend for remote state storage (no native lock file — uses GCS object locking)
-- OIDC authentication for CI/CD (no long-lived keys)
-- DNS record definitions in `records.tf` (committed code — public data)
-- Only secrets (API token, zone/account IDs, MCP gateway token, origin verify token) in `terraform.tfvars` (gitignored)
-
-## CI/CD Nuances
-
-- **Variable ↔ Secret mapping**: Every required Terraform variable without a default MUST have a corresponding `TF_VAR_*` env var in the workflow, backed by a GitHub Secret. Current secrets: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ZONE_ID`, `CLOUDFLARE_ACCOUNT_ID`, `MCP_GATEWAY_TOKEN`, `ORIGIN_VERIFY_TOKEN_PROD`, `ORIGIN_VERIFY_TOKEN_DEV`
-- **Always use `-input=false`** on `terraform plan` in CI — prevents the plan from hanging silently if a variable is missing
-- **Concurrency control**: The workflow uses a `concurrency` group per branch with `cancel-in-progress: true` to prevent parallel Terraform runs from causing state lock conflicts
-- **State lock issues**: If a CI run is cancelled mid-plan/apply, it can leave a stale state lock on GCS. Fix with `terraform force-unlock <LOCK_ID>` locally
-- **Terraform version**: CI version must match what the backend config requires. The `use_lockfile` GCS option requires TF 1.10+; currently removed from `backend.tf` since GCS doesn't fully support it yet
+- Use Terraform 1.15.8, the checked-in provider lock file and the Cloudflare v5 provider.
+- Store public DNS defaults in records.tf. Supply private origins, tunnel services, and allowed identities through the deployment variable.
+- Keep the Cloudflare token and shared secrets out of plans, public logs and comments.
+- Use backend-free validation, mock Terraform tests, Worker tests and plan summary tests on every pull request.
+- Pin Actions to full commit SHAs. Pull request jobs receive read-only repository access and no cloud credentials.
+- Match each required Terraform variable to a secret-backed TF_VAR input in the main deployment job.
+- Use GCS state locking, a non-cancelling deployment concurrency group and non-interactive planning.
+- Apply only a matching fresh plan for the current main revision. Investigate stale locks before recovery.
+- See docs/secrets-setup.md for the deployment inputs.
 
 ## File Safety Checklist (before any commit)
 

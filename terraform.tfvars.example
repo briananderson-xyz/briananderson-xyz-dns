@@ -1,3 +1,28 @@
-cloudflare_api_token  = "your-cloudflare-api-token"
-cloudflare_zone_id    = "your-cloudflare-zone-id"
-cloudflare_account_id = "your-cloudflare-account-id"
+cloudflare_api_token     = "<restricted-cloudflare-token>"
+cloudflare_zone_id       = "<zone-id>"
+cloudflare_account_id    = "<account-id>"
+mcp_gateway_bearer_token = "<gateway-token>"
+origin_verify_token_prod = "<production-origin-shared-secret>"
+origin_verify_token_dev  = "<development-origin-shared-secret>"
+
+deployment = {
+  origins = {
+    prod = { chat_function_url = "https://chat.example.run.app", fit_finder_function_url = "https://fit.example.run.app" }
+    dev  = { chat_function_url = "https://dev.example.run.app", fit_finder_function_url = "https://dev-fit.example.run.app" }
+  }
+  reporting_addresses = ["reports@example.com", "mail@example.org"]
+  hosting_verification = "example-verification-record"
+  tunnel_name = "<tunnel-name>"
+  services = {
+    example = {
+      hostname    = "<private-hostname>"
+      service_url = "<private-service-url>"
+      access = {
+        enabled            = true
+        service_token_name = "<service-token-name>"
+        allowed_emails     = ["owner@example.com"]
+        session_duration   = "24h"
+      }
+    }
+  }
+}

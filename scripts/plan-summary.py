@@ -1,0 +1,54 @@
+"""Summarize a Terraform JSON plan without emitting IDs, keys or values."""
+import collections
+import hashlib
+import json
+import os
+import re
+import sys
+
+
+def summarize(plan, revision):
+    changes = collections.Counter()
+    fingerprint = hashlib.sha256(revision.encode())
+    for resource in sorted(plan.get("resource_changes", []), key=lambda r: r["address"]):
+        change = resource["change"]
+        actions = change["actions"]
+        if actions == ["no-op"]:
+            continue
+        if actions not in (["create"], ["update"], ["delete"], ["read"],
+                           ["delete", "create"], ["create", "delete"]):
+            raise ValueError("Unsupported change")
+        kind = resource["type"]
+        if not re.fullmatch(r"(cloudflare|random)_[a-z0-9_]+", kind):
+            raise ValueError("Unsupported resource")
+        action = "replace" if len(actions) > 1 else actions[0]
+        # Only these predeclared labels can appear in the public summary.
+        labels = {
+            'module.dns_web.cloudflare_dns_record.web["home"]': "obsolete alias",
+            'module.dns_verification.cloudflare_dns_record.verification["dmarc-cloudflare"]': "duplicate mail policy",
+            'module.dns_mail.cloudflare_dns_record.dmarc["dmarc"]': "primary mail policy",
+            'module.api_worker.cloudflare_workers_script.api_proxy': "production API",
+            'module.api_worker_dev.cloudflare_workers_script.api_proxy': "dev API",
+            'module.mcp_gateway.cloudflare_workers_script.mcp_gateway': "gateway",
+        }
+        label = labels.get(resource["address"], kind)
+        changes[label, action] += 1
+        # Compare revision, addresses and proposed values without serializing
+        # provider timestamps or the plan's run-specific metadata.
+        signature = [resource["address"], actions, change.get("before"),
+                     change.get("after"), change.get("after_unknown")]
+        fingerprint.update(json.dumps(signature, sort_keys=True).encode())
+    print("Terraform changes by resource type")
+    for (kind, action), count in sorted(changes.items()):
+        print(f"{kind} {action} {count}")
+    if not changes:
+        print("No resource changes")
+    return fingerprint.hexdigest()
+
+
+if __name__ == "__main__":
+    digest = summarize(json.load(sys.stdin), os.environ["GITHUB_SHA"])
+    print(f"Plan digest {digest}")
+    expected = os.getenv("REVIEWED_DIGEST", "")
+    if expected and digest != expected:
+        sys.exit("The reviewed plan changed. Review a new plan before applying.")

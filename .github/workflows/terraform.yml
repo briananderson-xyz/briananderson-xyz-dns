@@ -1,120 +1,102 @@
 name: Terraform
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - '**.tf'
-      - 'modules/**'
-      - '.github/workflows/terraform.yml'
   pull_request:
-    branches:
-      - main
-    paths:
-      - '**.tf'
-      - 'modules/**'
-      - '.github/workflows/terraform.yml'
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      reviewed_digest:
+        description: "Leave empty to plan. To apply, enter the reviewed main plan digest."
+        required: false
+        type: string
+
+permissions: {}
 
 env:
-  TERRAFORM_VERSION: '1.11'
-
-concurrency:
-  group: terraform-${{ github.ref }}
-  cancel-in-progress: true
-
-permissions:
-  contents: read
-  id-token: write
-  pull-requests: write
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+  TF_VERSION: "1.15.8"
 
 jobs:
-  terraform:
-    name: Terraform
+  validate:
+    name: DNS validation
     runs-on: ubuntu-latest
-
+    timeout-minutes: 15
+    permissions:
+      contents: read
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Authenticate to Google Cloud
-        id: auth
-        uses: google-github-actions/auth@v2
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
         with:
-          workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
-          service_account: ${{ secrets.GCP_WIF_SA_EMAIL }}
-
-      - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v3
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4
         with:
-          terraform_version: ${{ env.TERRAFORM_VERSION }}
-
-      - name: Terraform Format
-        id: fmt
-        run: terraform fmt -check -recursive
-
-      - name: Terraform Init
-        id: init
-        run: terraform init
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Scan reachable changes for secrets
         env:
-          GOOGLE_CREDENTIALS: ${{ steps.auth.outputs.credentials_file_path }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz -o "$RUNNER_TEMP/scan.tgz"
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $RUNNER_TEMP/scan.tgz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/scan.tgz" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" dir --redact=100 --no-banner .
+          if [[ "$BASE" =~ ^[0-9a-f]{40}$ ]] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            "$RUNNER_TEMP/gitleaks" git --redact=100 --no-banner --log-opts="$BASE..HEAD" .
+          fi
+      - run: terraform fmt -check -recursive
+      - run: terraform init -backend=false -input=false -lockfile=readonly
+      - run: terraform validate -no-color
+      - run: terraform test -no-color
+      - run: node --test tests/*.test.mjs
+      - run: python3 -m unittest discover -s tests
+      - run: bash -n setup_oidc.sh && bash -n scripts/deploy.sh
 
-      - name: Terraform Validate
-        id: validate
-        run: terraform validate -no-color
-
-      - name: Terraform Plan
-        id: plan
-        run: terraform plan -no-color -input=false -out=tfplan -lock=false
+  deployment:
+    name: DNS plan and deployment
+    needs: validate
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    concurrency:
+      group: dns-state
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Check main before requesting credentials
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git ls-remote --exit-code origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ secrets.DNS_WIF_PROVIDER || secrets.GCP_WIF_PROVIDER }}
+          service_account: ${{ secrets.DNS_WIF_SA_EMAIL || secrets.GCP_WIF_SA_EMAIL }}
+      - name: Summarize changes and apply only a matching reviewed plan
         env:
-          GOOGLE_CREDENTIALS: ${{ steps.auth.outputs.credentials_file_path }}
+          REVIEWED_DIGEST: ${{ inputs.reviewed_digest }}
+          DNS_STATE_BUCKET: ${{ secrets.DNS_STATE_BUCKET }}
+          TF_VAR_deployment: ${{ secrets.DNS_DEPLOYMENT }}
           TF_VAR_cloudflare_api_token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           TF_VAR_cloudflare_zone_id: ${{ secrets.CLOUDFLARE_ZONE_ID }}
           TF_VAR_cloudflare_account_id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           TF_VAR_mcp_gateway_bearer_token: ${{ secrets.MCP_GATEWAY_TOKEN }}
           TF_VAR_origin_verify_token_prod: ${{ secrets.ORIGIN_VERIFY_TOKEN_PROD }}
           TF_VAR_origin_verify_token_dev: ${{ secrets.ORIGIN_VERIFY_TOKEN_DEV }}
-
-      - name: Comment PR with Plan
-        if: github.event_name == 'pull_request'
-        uses: actions/github-script@v7
-        env:
-          # Pass the plan via env, not inline `${{ }}` interpolation: the plan
-          # text can contain backticks or ${...} (e.g. embedded worker.js), which
-          # would otherwise break the inline JS template literal below.
-          PLAN: ${{ steps.plan.outputs.stdout }}
-          PLAN_OUTCOME: ${{ steps.plan.outcome }}
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          script: |
-            const plan = process.env.PLAN || "";
-            const body = `#### Terraform Plan 📖 \`${process.env.PLAN_OUTCOME}\`
-
-            <details><summary>Show Plan</summary>
-
-            \`\`\`hcl
-            ${plan}
-            \`\`\`
-
-            </details>
-
-            *Pusher: @${{ github.actor }}, Action: \`${{ github.event_name }}\`, Workflow: \`${{ github.workflow }}\`*`;
-
-            await github.rest.issues.createComment({
-              issue_number: context.issue.number,
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              body,
-            });
-
-      - name: Terraform Apply
-        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-        run: terraform apply -auto-approve -lock=false tfplan
-        env:
-          GOOGLE_CREDENTIALS: ${{ steps.auth.outputs.credentials_file_path }}
-          TF_VAR_cloudflare_api_token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          TF_VAR_cloudflare_zone_id: ${{ secrets.CLOUDFLARE_ZONE_ID }}
-          TF_VAR_cloudflare_account_id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          TF_VAR_mcp_gateway_bearer_token: ${{ secrets.MCP_GATEWAY_TOKEN }}
-          TF_VAR_origin_verify_token_prod: ${{ secrets.ORIGIN_VERIFY_TOKEN_PROD }}
-          TF_VAR_origin_verify_token_dev: ${{ secrets.ORIGIN_VERIFY_TOKEN_DEV }}
+        run: scripts/deploy.sh

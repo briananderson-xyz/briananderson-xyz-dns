@@ -1,5 +1,5 @@
 # DNS record definitions
-# These are public DNS records — all values are queryable via dig/nslookup.
+# Proxied values can be hidden in DNS. Keep private origins in deployment inputs.
 
 locals {
   web_records = {
@@ -56,14 +56,6 @@ locals {
       proxied = true
       ttl     = 1
     }
-    "home" = {
-      name    = "home"
-      type    = "CNAME"
-      value   = "your-ddns-service.com"
-      proxied = false
-      ttl     = 1
-      comment = "Dynamic DNS for homelab"
-    }
   }
 
   mail_records = {
@@ -84,26 +76,14 @@ locals {
     }
     dmarc = {
       name  = "_dmarc"
-      value = "v=DMARC1; p=none; rua=mailto:brian.anderson1222@gmail.com"
+      value = "v=DMARC1; p=none; rua=${join(",", [for address in var.deployment.reporting_addresses : "mailto:${address}"])}"
     }
-  }
-
-  # Cloud Run function URLs for API Worker proxy
-  # Migrated from briananderson-xyz-ai to briananderson-xyz-468620
-  api_worker = {
-    chat_function_url       = "https://chat-769547710921.us-central1.run.app"
-    fit_finder_function_url = "https://fitfinder-769547710921.us-central1.run.app"
-  }
-
-  api_worker_dev = {
-    chat_function_url       = "https://chat-dev-769547710921.us-central1.run.app"
-    fit_finder_function_url = "https://fitfinder-dev-769547710921.us-central1.run.app"
   }
 
   verification_records = {
     "api-hosting" = {
       name    = "api"
-      value   = "hosting-site=briananderson-xyz-ai"
+      value   = var.deployment.hosting_verification
       ttl     = 1
       comment = "Firebase hosting verification for API"
     }
@@ -112,12 +92,6 @@ locals {
       value   = "xd1JQooBpi8m23eTWL_yax6rWZ6MrkQ7k6HfM6P4jgk"
       ttl     = 1
       comment = "ACME challenge for API SSL"
-    }
-    "dmarc-cloudflare" = {
-      name    = "_dmarc"
-      value   = "v=DMARC1; p=none; rua=mailto:ce766ebb1e01429b84c6c35786232ed0@dmarc-reports.cloudflare.net"
-      ttl     = 1
-      comment = "Cloudflare DMARC reporting"
     }
   }
 }

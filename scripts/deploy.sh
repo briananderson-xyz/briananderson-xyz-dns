@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+# Running on main is the trust boundary. No PR code runs in this job.
+verify_revision() {
+  test "$GITHUB_REF" = refs/heads/main
+  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+  test "$(git ls-remote --exit-code origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+}
+
+verify_revision
+: "${DNS_STATE_BUCKET:?}" "${TF_VAR_deployment:?}" "${TF_VAR_cloudflare_api_token:?}"
+: "${TF_VAR_cloudflare_account_id:?}" "${TF_VAR_cloudflare_zone_id:?}"
+: "${TF_VAR_mcp_gateway_bearer_token:?}" "${TF_VAR_origin_verify_token_prod:?}" "${TF_VAR_origin_verify_token_dev:?}"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+# GCS and provider diagnostics can include identifiers and state contents.
+quiet_tf() {
+  if ! terraform "$@" > "$tmp/output" 2>&1; then
+    echo "::error::Terraform $1 failed. Provider output withheld from public logs."
+    exit 1
+  fi
+}
+
+quiet_tf init -lockfile=readonly -input=false -backend-config="bucket=$DNS_STATE_BUCKET"
+quiet_tf plan -lock-timeout=5m -no-color -input=false -out="$tmp/plan"
+terraform show -json "$tmp/plan" 2>"$tmp/show-errors" |
+  python3 scripts/plan-summary.py | tee -a "$GITHUB_STEP_SUMMARY"
+
+if [[ -n "${REVIEWED_DIGEST:-}" ]]; then
+  test "$GITHUB_EVENT_NAME" = workflow_dispatch
+  verify_revision
+  quiet_tf apply -input=false -lock-timeout=5m "$tmp/plan"
+  echo "Applied the reviewed changes." >> "$GITHUB_STEP_SUMMARY"
+fi

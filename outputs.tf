@@ -37,6 +37,7 @@ output "api_worker_dev" {
 }
 
 output "tunnel_id" {
+  sensitive   = true
   description = "Shared tunnel UUID"
   value       = module.dns_tunnel.tunnel_id
 }
@@ -48,6 +49,7 @@ output "tunnel_token" {
 }
 
 output "tunnel_cnames" {
+  sensitive   = true
   description = "Tunnel DNS records"
   value       = module.dns_tunnel.tunnel_cname_records
 }
@@ -68,11 +70,13 @@ output "service_token_credentials" {
 }
 
 output "api_state_kv_namespace_id" {
+  sensitive   = true
   description = "KV namespace id for the prod api worker (rate limit + AI kill switch)"
   value       = module.api_worker.kv_namespace_id
 }
 
 output "api_state_kv_namespace_id_dev" {
+  sensitive   = true
   description = "KV namespace id for the dev api worker (rate limit + AI kill switch)"
   value       = module.api_worker_dev.kv_namespace_id
 }

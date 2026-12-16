@@ -7,32 +7,6 @@ terraform {
   }
 }
 
-# =============================================================================
-# State migration: one-tunnel-per-service → single shared tunnel
-# These moved blocks prevent Terraform from destroying/recreating the existing
-# affine-mcp tunnel when migrating to the shared tunnel architecture.
-# Safe to remove after the first successful apply.
-# =============================================================================
-
-moved {
-  from = cloudflare_zero_trust_tunnel_cloudflared.tunnel["affine-mcp"]
-  to   = cloudflare_zero_trust_tunnel_cloudflared.tunnel
-}
-
-moved {
-  from = random_bytes.tunnel_secret["affine-mcp"]
-  to   = random_bytes.tunnel_secret
-}
-
-moved {
-  from = cloudflare_zero_trust_tunnel_cloudflared_config.config["affine-mcp"]
-  to   = cloudflare_zero_trust_tunnel_cloudflared_config.config
-}
-
-# =============================================================================
-# Shared Cloudflare Tunnel (single tunnel for all services)
-# =============================================================================
-
 resource "random_bytes" "tunnel_secret" {
   length = 32
 }
@@ -75,10 +49,10 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "config" {
 # =============================================================================
 
 resource "cloudflare_dns_record" "tunnel_cname" {
-  for_each = { for k, v in var.services : k => v if v.hostname != "" }
+  for_each = nonsensitive(toset([for k, v in var.services : k if v.hostname != ""]))
 
   zone_id = var.zone_id
-  name    = each.value.hostname
+  name    = var.services[each.key].hostname
   type    = "CNAME"
   content = "${cloudflare_zero_trust_tunnel_cloudflared.tunnel.id}.cfargotunnel.com"
   proxied = true
@@ -107,10 +81,10 @@ locals {
 }
 
 resource "cloudflare_zero_trust_access_service_token" "token" {
-  for_each = local.services_with_token
+  for_each = nonsensitive(toset(keys(local.services_with_token)))
 
   account_id = var.account_id
-  name       = each.value.access.service_token_name
+  name       = var.services[each.key].access.service_token_name
   duration   = "8760h" # 1 year
 }
 
@@ -119,14 +93,14 @@ resource "cloudflare_zero_trust_access_service_token" "token" {
 # =============================================================================
 
 resource "cloudflare_zero_trust_access_application" "app" {
-  for_each = local.services_with_access
+  for_each = nonsensitive(toset(keys(local.services_with_access)))
 
   account_id = var.account_id
   name       = each.key
-  domain     = "${each.value.hostname}.${var.domain}"
+  domain     = "${var.services[each.key].hostname}.${var.domain}"
   type       = "self_hosted"
 
-  session_duration          = each.value.access.session_duration
+  session_duration          = var.services[each.key].access.session_duration
   app_launcher_visible      = false
   skip_interstitial         = true
   service_auth_401_redirect = true
@@ -134,12 +108,12 @@ resource "cloudflare_zero_trust_access_application" "app" {
   # Link policies to this application
   policies = concat(
     # Service token policy (if applicable)
-    contains(keys(local.services_with_token), each.key) ? [{
+    contains(nonsensitive(keys(local.services_with_token)), each.key) ? [{
       id         = cloudflare_zero_trust_access_policy.service_token[each.key].id
       precedence = 1
     }] : [],
     # Email policy (if applicable)
-    contains(keys(local.services_with_emails), each.key) ? [{
+    contains(nonsensitive(keys(local.services_with_emails)), each.key) ? [{
       id         = cloudflare_zero_trust_access_policy.email[each.key].id
       precedence = 2
     }] : [],
@@ -151,14 +125,14 @@ resource "cloudflare_zero_trust_access_application" "app" {
 # =============================================================================
 
 resource "cloudflare_zero_trust_access_policy" "service_token" {
-  for_each = local.services_with_token
+  for_each = nonsensitive(toset(keys(local.services_with_token)))
 
   account_id = var.account_id
-  name       = "Allow ${each.value.access.service_token_name}"
+  name       = "Allow ${var.services[each.key].access.service_token_name}"
   decision   = "non_identity"
 
   include = [{
-    any_valid_service_token = {}
+    service_token = { token_id = cloudflare_zero_trust_access_service_token.token[each.key].id }
   }]
 
   lifecycle {
@@ -171,14 +145,14 @@ resource "cloudflare_zero_trust_access_policy" "service_token" {
 # =============================================================================
 
 resource "cloudflare_zero_trust_access_policy" "email" {
-  for_each = local.services_with_emails
+  for_each = nonsensitive(toset(keys(local.services_with_emails)))
 
   account_id = var.account_id
   name       = "Allow emails for ${each.key}"
   decision   = "allow"
 
   include = [
-    for email in each.value.access.allowed_emails : {
+    for email in var.services[each.key].access.allowed_emails : {
       email = {
         email = email
       }

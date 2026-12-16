@@ -1,4 +1,5 @@
 output "tunnel_id" {
+  sensitive   = true
   description = "Shared tunnel UUID"
   value       = cloudflare_zero_trust_tunnel_cloudflared.tunnel.id
 }
@@ -25,6 +26,7 @@ output "service_token_credentials" {
 }
 
 output "tunnel_cname_records" {
+  sensitive   = true
   description = "DNS CNAME records created for tunnels"
   value       = { for k, v in cloudflare_dns_record.tunnel_cname : k => v.name }
 }

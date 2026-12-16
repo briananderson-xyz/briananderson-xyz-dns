@@ -27,6 +27,7 @@ variable "bearer_token" {
 }
 
 variable "routes" {
+  sensitive = true
   type = map(object({
     url     = string
     headers = optional(map(string), {})

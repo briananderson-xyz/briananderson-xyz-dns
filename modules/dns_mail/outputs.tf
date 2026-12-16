@@ -4,6 +4,6 @@ output "record_names" {
     [for record in cloudflare_dns_record.mx : record.name],
     var.mail_records.spf != null ? [cloudflare_dns_record.spf["spf"].name] : [],
     var.mail_records.dkim != null ? [cloudflare_dns_record.dkim["dkim"].name] : [],
-    var.mail_records.dmarc != null ? [cloudflare_dns_record.dmarc["dmarc"].name] : []
+    nonsensitive(var.mail_records.dmarc != null) ? [cloudflare_dns_record.dmarc["dmarc"].name] : []
   )
 }
