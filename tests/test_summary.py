@@ -44,3 +44,14 @@ class PlanTest(unittest.TestCase):
             summarize({"resource_changes": [change]}, "revision")
         self.assertIn("sensitivity labels only update 1", result.getvalue())
         self.assertNotIn("private-content", result.getvalue())
+
+    def test_dns_updates_disclose_only_known_field_names(self):
+        fields = runpy.run_path("scripts/plan-summary.py")["dns_fields"]
+        change = {
+            "before": {"content": "old-value", "comment": "", "private-field": 1},
+            "after": {"content": "new-value", "comment": None, "private-field": 2},
+            "after_unknown": {"modified_on": True},
+        }
+        self.assertEqual("comment, content", fields(change))
+        change["after"] = dict(change["before"], modified_on="timestamp")
+        self.assertEqual("provider metadata", fields(change))

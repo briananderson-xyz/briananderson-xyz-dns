@@ -11,7 +11,7 @@ variable "web_records" {
     value   = string
     proxied = optional(bool, false)
     ttl     = optional(number, 3600)
-    comment = optional(string, "")
+    comment = optional(string)
   }))
 }
 
