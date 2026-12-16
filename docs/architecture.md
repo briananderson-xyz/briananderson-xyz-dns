@@ -17,11 +17,18 @@ The website’s public MCP endpoint runs through the API Worker. The separate ga
 
 ## Static website headers
 
-The zone response header transform currently targets only the dev site. The rule sets the same five headers on documents, downloads and error responses. The API and private services retain their own policies.
+The zone response header transform targets the root, www and dev website hosts. The rule sets the same five headers on documents, downloads and error responses. The API and private services retain their own policies.
 
 The website repository generates the [reference policy](https://github.com/briananderson-xyz/briananderson-xyz/blob/main/site/security/cloudflare-activation-policy.json). When it changes, copy the response header values into [site-headers.json](../modules/zone_settings/site-headers.json) with lowercase names and review the diff. Keep the entire response transform phase in Terraform. For a proposed creation, the main workflow checks that Cloudflare returns 404 for the phase. Only fixed diagnostic categories can reach public logs. If a phase already exists outside state, reconcile its rules and import it before applying.
 
-After deploying, run `node scripts/check-live-headers.mjs https://dev.briananderson.xyz` from the website’s `site/` directory. Check normal pages, a missing page and browser interactions before expanding the host list.
+From the website’s `site/` directory, check both sites after deployment.
+
+```sh
+node scripts/check-live-headers.mjs https://dev.briananderson.xyz
+node scripts/check-live-headers.mjs https://briananderson.xyz
+```
+
+Check the status and header values separately when dev has pages awaiting publication. Verify that the Cloudflare Web Analytics beacon loads and sends measurements to the same origin. HSTS covers subdomains for one year, so every new browser-facing hostname needs working HTTPS.
 
 ## State and deployment
 

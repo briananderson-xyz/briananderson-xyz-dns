@@ -19,9 +19,9 @@ run "static_site_headers" {
       length(cloudflare_ruleset.site_headers.rules) == 1 &&
       cloudflare_ruleset.site_headers.rules[0].enabled &&
       cloudflare_ruleset.site_headers.rules[0].action == "rewrite" &&
-      cloudflare_ruleset.site_headers.rules[0].expression == "(http.host eq \"dev.example.org\")"
+      cloudflare_ruleset.site_headers.rules[0].expression == "(http.host in {\"example.org\" \"www.example.org\" \"dev.example.org\"})"
     )
-    error_message = "Only responses on the dev site should receive the website policy."
+    error_message = "Only the root, www and dev website hosts should receive the website policy."
   }
 
   assert {
@@ -39,5 +39,15 @@ run "static_site_headers" {
       ])
     )
     error_message = "Set all five browser security headers and deny framing and plugins."
+  }
+
+  assert {
+    condition = anytrue([
+      for directive in split("; ", cloudflare_ruleset.site_headers.rules[0].action_parameters.headers["content-security-policy"].value) :
+      startswith(directive, "script-src ") &&
+      contains(split(" ", directive), "https://static.cloudflareinsights.com/beacon.min.js") &&
+      contains(split(" ", directive), "https://static.cloudflareinsights.com/beacon.min.js/")
+    ])
+    error_message = "Allow the Cloudflare beacon and its versioned paths in script-src."
   }
 }

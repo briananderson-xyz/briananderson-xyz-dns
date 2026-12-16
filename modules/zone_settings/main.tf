@@ -53,7 +53,7 @@ resource "cloudflare_ruleset" "site_headers" {
   rules = [{
     ref         = "website_security_headers"
     description = "Set browser security headers for the static website"
-    expression  = "(http.host eq \"dev.${var.domain}\")"
+    expression  = "(http.host in {\"${var.domain}\" \"www.${var.domain}\" \"dev.${var.domain}\"})"
     action      = "rewrite"
     enabled     = true
     action_parameters = {
