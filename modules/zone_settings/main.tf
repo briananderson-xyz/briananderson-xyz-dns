@@ -41,3 +41,26 @@ resource "cloudflare_ruleset" "www_redirect" {
     }
   }]
 }
+
+# The static origin cannot set these headers. Scope the transform to the site,
+# leaving API Workers, Access applications and other hostnames alone.
+resource "cloudflare_ruleset" "site_headers" {
+  zone_id = var.zone_id
+  name    = "Website response headers"
+  kind    = "zone"
+  phase   = "http_response_headers_transform"
+
+  rules = [{
+    ref         = "website_security_headers"
+    description = "Set browser security headers for the static website"
+    expression  = "(http.host eq \"dev.${var.domain}\")"
+    action      = "rewrite"
+    enabled     = true
+    action_parameters = {
+      headers = {
+        for name, value in jsondecode(file("${path.module}/site-headers.json")) :
+        name => { operation = "set", value = value }
+      }
+    }
+  }]
+}
