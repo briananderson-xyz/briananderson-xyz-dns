@@ -32,6 +32,11 @@ def summarize(plan, revision):
             'module.mcp_gateway.cloudflare_workers_script.mcp_gateway': "gateway",
         }
         label = labels.get(resource["address"], kind)
+        if (actions == ["update"] and change.get("before") == change.get("after")
+                and change.get("before_sensitive") != change.get("after_sensitive")):
+            label = "sensitivity labels only"
+        elif resource["address"].startswith("module.dns_tunnel.cloudflare_zero_trust_access_policy.service_token["):
+            label = "service token policy"
         changes[label, action] += 1
         # Compare revision, addresses and proposed values without serializing
         # provider timestamps or the plan's run-specific metadata.

@@ -23,7 +23,7 @@ Keep service map keys stable when updating the private deployment input. Terrafo
 
 Set `PROJECT_ID`, `DNS_STATE_BUCKET` and `GITHUB_REPOSITORY` in an authenticated admin shell. Verify uniform bucket-level access is enabled for conditional IAM grants. Run `./setup_oidc.sh` to create a dedicated pool and service account. The script also writes the three DNS state secrets to GitHub. It requires the Google Cloud and GitHub CLIs.
 
-The provider accepts the repository and owner IDs, main ref, Terraform workflow path and permitted events. Object administration is restricted to the DNS state prefix. Workspace discovery requires listing object names at bucket scope. The script leaves existing shared identities intact. During migration the workflow falls back to the original organization WIF secrets. After verifying the dedicated identity, remove the fallback and retire obsolete grants only after checking their other consumers.
+The provider accepts the repository and owner IDs, main ref, Terraform workflow path and permitted events. Object administration is restricted to the DNS state prefix. Workspace discovery requires listing object names at bucket scope. The script leaves existing shared identities intact. The workflow requires the dedicated DNS credentials. Retire obsolete grants only after checking their other consumers.
 
 ## Deployment review
 

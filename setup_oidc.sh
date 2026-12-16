@@ -7,7 +7,7 @@ umask 077
 : "${DNS_STATE_BUCKET:?Set DNS_STATE_BUCKET to the existing state bucket name}"
 : "${GITHUB_REPOSITORY:?Set GITHUB_REPOSITORY to owner/repository}"
 number=$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')
-bucket_project=$(gcloud storage buckets describe "gs://$DNS_STATE_BUCKET" --format='value(project_number)')
+bucket_project=$(gcloud storage buckets describe "gs://$DNS_STATE_BUCKET" --raw --format='value(projectNumber)')
 [[ "$bucket_project" == "$number" ]] || { echo "State bucket project mismatch" >&2; exit 1; }
 
 repo_id=$(gh api "repos/$GITHUB_REPOSITORY" --jq .id)
@@ -52,8 +52,15 @@ if ! gcloud iam roles describe "$role_id" --project="$PROJECT_ID" >/dev/null 2>&
   gcloud iam roles create "$role_id" --project="$PROJECT_ID" \
     --title="List Terraform state objects" --permissions=storage.objects.list --stage=GA >/dev/null
 fi
-gcloud storage buckets add-iam-policy-binding "gs://$DNS_STATE_BUCKET" \
-  --member="serviceAccount:$sa" --role="projects/$PROJECT_ID/roles/$role_id" --condition=None >/dev/null
+# A newly created custom role takes time to propagate to Cloud Storage.
+for delay in 0 5 10 20 40; do
+  sleep "$delay"
+  if gcloud storage buckets add-iam-policy-binding "gs://$DNS_STATE_BUCKET" \
+    --member="serviceAccount:$sa" --role="projects/$PROJECT_ID/roles/$role_id" --condition=None >/dev/null; then
+    break
+  fi
+  if [[ "$delay" == 40 ]]; then exit 1; fi
+done
 printf '%s' "$path/providers/$provider" | gh secret set DNS_WIF_PROVIDER --repo "$GITHUB_REPOSITORY"
 printf '%s' "$sa" | gh secret set DNS_WIF_SA_EMAIL --repo "$GITHUB_REPOSITORY"
 printf '%s' "$DNS_STATE_BUCKET" | gh secret set DNS_STATE_BUCKET --repo "$GITHUB_REPOSITORY"
