@@ -8,12 +8,20 @@ The root configuration wires public DNS records from `records.tf` and private de
 | dns_mail | Mail routing and authentication |
 | dns_verification | Public domain ownership checks |
 | dns_homelab | Optional direct host records, empty by default |
-| zone_settings | HTTPS enforcement and redirect rules |
+| zone_settings | HTTPS enforcement, redirects and static website security headers |
 | api_worker | Separate dev and production API routes, limits and KV namespaces |
 | dns_tunnel | Shared tunnel with an explicit catch-all 404 and service-specific Access policies |
 | mcp_gateway | Bearer-authenticated gateway with private routing and an allowlist of forwarded headers |
 
 The website’s public MCP endpoint runs through the API Worker. The separate gateway serves configured private services. The gateway receives an empty route map by default. A change to that map needs a private input, especially when it contains authentication headers.
+
+## Static website headers
+
+The zone response header transform currently targets only the dev site. The rule sets the same five headers on documents, downloads and error responses. The API and private services retain their own policies.
+
+The website repository generates the [reference policy](https://github.com/briananderson-xyz/briananderson-xyz/blob/main/site/security/cloudflare-activation-policy.json). When it changes, copy the response header values into [site-headers.json](../modules/zone_settings/site-headers.json) with lowercase names and review the diff. Keep the entire response transform phase in Terraform. If a phase already exists outside state, reconcile its rules and import it before applying.
+
+After deploying, run `node scripts/check-live-headers.mjs https://dev.briananderson.xyz` from the website’s `site/` directory. Check normal pages, a missing page and browser interactions before expanding the host list.
 
 ## State and deployment
 
