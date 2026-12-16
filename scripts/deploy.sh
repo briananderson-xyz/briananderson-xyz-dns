@@ -19,7 +19,11 @@ trap 'rm -rf "$tmp"' EXIT
 # GCS and provider diagnostics can include identifiers and state contents.
 quiet_tf() {
   if ! terraform "$@" > "$tmp/output" 2>&1; then
-    echo "::error::Terraform $1 failed. Provider output withheld from public logs."
+    if [[ "$1" == apply ]]; then
+      python3 scripts/check-header-phase.py apply-error < "$tmp/output"
+    else
+      echo "::error::Terraform $1 failed. Provider output withheld from public logs."
+    fi
     exit 1
   fi
 }
@@ -28,10 +32,12 @@ quiet_tf init -lockfile=readonly -input=false -backend-config="bucket=$DNS_STATE
 quiet_tf plan -lock-timeout=5m -no-color -input=false -out="$tmp/plan"
 terraform show -json "$tmp/plan" 2>"$tmp/show-errors" |
   python3 scripts/plan-summary.py | tee -a "$GITHUB_STEP_SUMMARY"
+terraform show -json "$tmp/plan" 2>"$tmp/show-errors" |
+  python3 scripts/check-header-phase.py preflight
 
 if [[ -n "${REVIEWED_DIGEST:-}" ]]; then
   test "$GITHUB_EVENT_NAME" = workflow_dispatch
   verify_revision
-  quiet_tf apply -input=false -lock-timeout=5m "$tmp/plan"
+  quiet_tf apply -no-color -input=false -lock-timeout=5m "$tmp/plan"
   echo "Applied the reviewed changes." >> "$GITHUB_STEP_SUMMARY"
 fi
