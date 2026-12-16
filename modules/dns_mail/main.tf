@@ -45,13 +45,13 @@ resource "cloudflare_dns_record" "dkim" {
 }
 
 resource "cloudflare_dns_record" "dmarc" {
-  for_each = var.mail_records.dmarc != null ? { dmarc = var.mail_records.dmarc } : {}
+  for_each = toset(nonsensitive(var.mail_records.dmarc != null) ? ["dmarc"] : [])
 
   zone_id = var.zone_id
-  name    = each.value.name
+  name    = var.mail_records.dmarc.name
   type    = "TXT"
-  content = each.value.value
+  content = var.mail_records.dmarc.value
   proxied = false
-  ttl     = try(each.value.ttl, 3600)
+  ttl     = try(var.mail_records.dmarc.ttl, 3600)
   comment = "DMARC record for email policy"
 }

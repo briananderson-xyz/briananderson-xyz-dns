@@ -61,6 +61,15 @@ resource "cloudflare_workers_script" "api_proxy" {
       text = var.origin_verify_token
     },
     {
+      name         = "BURST_LIMIT"
+      type         = "ratelimit"
+      namespace_id = var.burst_namespace_id
+      simple = {
+        limit  = var.rate_limit
+        period = 60
+      }
+    },
+    {
       name         = "API_STATE"
       type         = "kv_namespace"
       namespace_id = cloudflare_workers_kv_namespace.api_state.id

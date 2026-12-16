@@ -15,11 +15,13 @@ variable "script_name" {
 }
 
 variable "chat_function_url" {
+  sensitive   = true
   type        = string
   description = "Cloud Run URL for the chat function"
 }
 
 variable "fit_finder_function_url" {
+  sensitive   = true
   type        = string
   description = "Cloud Run URL for the fit-finder function"
 }
@@ -57,4 +59,9 @@ variable "rate_window_seconds" {
   type        = number
   default     = 600
   description = "Rate-limit window length in seconds (default 10 minutes)"
+}
+
+variable "burst_namespace_id" {
+  type        = string
+  description = "Unique numeric Cloudflare rate limit namespace for this deployment"
 }

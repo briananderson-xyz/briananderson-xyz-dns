@@ -15,11 +15,13 @@ variable "domain" {
 }
 
 variable "tunnel_name" {
+  sensitive   = true
   type        = string
   description = "Name for the shared Cloudflare Tunnel"
 }
 
 variable "services" {
+  sensitive = true
   type = map(object({
     hostname    = string
     service_url = string

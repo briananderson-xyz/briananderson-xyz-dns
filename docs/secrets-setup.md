@@ -1,58 +1,30 @@
-# Secrets Setup
+# Deployment inputs
 
-## GitHub Secrets
+Keep private files outside the repository. Start from the [example inputs](../terraform.tfvars.example) and replace every placeholder before planning with live credentials.
 
-You need **8 secrets** in your GitHub repository:
+| GitHub secret | Purpose |
+| --- | --- |
+| DNS_STATE_BUCKET | Existing GCS state bucket name |
+| DNS_DEPLOYMENT | JSON object matching the deployment variable in variables.tf |
+| DNS_WIF_PROVIDER | Dedicated Workload Identity Federation provider |
+| DNS_WIF_SA_EMAIL | Dedicated service account for the DNS state prefix |
+| CLOUDFLARE_API_TOKEN | Restricted Cloudflare deployment token |
+| CLOUDFLARE_ZONE_ID, CLOUDFLARE_ACCOUNT_ID | Deployment scope |
+| MCP_GATEWAY_TOKEN | Gateway authentication |
+| ORIGIN_VERIFY_TOKEN_PROD, ORIGIN_VERIFY_TOKEN_DEV | Distinct shared secrets for the corresponding Cloud Run services |
 
-| Secret | Description |
-|--------|-------------|
-| `GCP_WIF_PROVIDER` | Full Workload Identity Federation provider resource name |
-| `GCP_WIF_SA_EMAIL` | GCP service account email for state bucket access |
-| `CLOUDFLARE_API_TOKEN` | Cloudflare API token |
-| `CLOUDFLARE_ZONE_ID` | Cloudflare zone ID for briananderson.xyz |
-| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account ID |
-| `MCP_GATEWAY_TOKEN` | Bearer token for the MCP gateway Worker |
-| `ORIGIN_VERIFY_TOKEN_PROD` | Prod API Worker to Cloud Run origin verification token |
-| `ORIGIN_VERIFY_TOKEN_DEV` | Dev API Worker to Cloud Run origin verification token |
+Cloudflare access must cover the managed DNS zone, zone settings, redirects, Worker routes, scripts, KV, tunnels, Access applications, policies and service tokens. Limit the token to the intended account and zone. If a token is exposed, revoke it at the issuer and replace it everywhere it was used. Changing a GitHub secret alone leaves the old credential valid.
 
-## Cloudflare API Token Scopes
+The deployment input also contains the two DMARC report destinations and the hosting verification record. These TXT values are visible through public DNS.
 
-The API token needs these permissions:
+Keep service map keys stable when updating the private deployment input. Terraform uses those keys to identify existing resources. Each service has a separate Access token. Verify clients use their corresponding credentials before changing a policy.
 
-| Scope | Level | Purpose |
-|-------|-------|---------|
-| DNS | Zone > Edit | Create/update/delete DNS records |
-| Zone | Zone > Read | Read zone details |
-| Zone Settings | Zone > Read | Manage Always Use HTTPS |
-| Single Redirect | Zone > Edit | Manage www-to-root redirect rules |
+## State access
 
-## Local Development
+Set `PROJECT_ID`, `DNS_STATE_BUCKET` and `GITHUB_REPOSITORY` in an authenticated admin shell. Verify uniform bucket-level access is enabled for conditional IAM grants. Run `./setup_oidc.sh` to create a dedicated pool and service account. The script also writes the three DNS state secrets to GitHub. It requires the Google Cloud and GitHub CLIs.
 
-Create a `terraform.tfvars` file in the project root (gitignored) with your credentials:
+The provider accepts the repository and owner IDs, main ref, Terraform workflow path and permitted events. Object administration is restricted to the DNS state prefix. Workspace discovery requires listing object names at bucket scope. The script leaves existing shared identities intact. During migration the workflow falls back to the original organization WIF secrets. After verifying the dedicated identity, remove the fallback and retire obsolete grants only after checking their other consumers.
 
-```hcl
-cloudflare_api_token  = "<your-api-token>"
-cloudflare_zone_id    = "<your-zone-id>"
-cloudflare_account_id = "<your-account-id>"
-mcp_gateway_bearer_token = "<your-mcp-gateway-token>"
-origin_verify_token_prod = "<your-prod-origin-verify-token>"
-origin_verify_token_dev  = "<your-dev-origin-verify-token>"
-```
+## Deployment review
 
-That's it — DNS record definitions live in `records.tf` (committed), so the tfvars only needs credentials and sensitive tokens.
-
-## Workload Identity Federation (OIDC)
-
-The CI/CD workflow uses OIDC to authenticate to GCP — no long-lived service account keys required.
-
-```
-GitHub Actions
-  -> Requests OIDC token
-  -> Exchanges for GCP access token (15 min lifetime)
-  -> Authenticates to GCS for state storage
-```
-
-### Security Benefits
-- No long-lived GCP credentials in GitHub
-- Automatic token rotation (every workflow run)
-- Reduced attack surface (15-min tokens)
+Use the workflow summary and the source diff together. Investigate unexpected counts privately. For local troubleshooting use `terraform init -reconfigure -backend-config="bucket=$DNS_STATE_BUCKET" -lockfile=readonly` and `terraform plan -input=false -lock-timeout=5m -var-file="$PRIVATE_INPUTS"`. Never publish the plan or provider logs. When running the workflow manually, an empty digest requests a fresh summary.

@@ -1,21 +1,4 @@
-// API edge proxy for api.briananderson.xyz.
-//
-// Proxies /chat, /fit-finder, and /mcp to their Cloud Run services, and adds
-// two edge protections in front of those (all-Gemini, all-billable) endpoints:
-//
-//   1. Kill switch — a KV key `ai_enabled`. When set to "false" (manually by
-//      an admin, or automatically when the GCP budget is exceeded), the AI
-//      endpoints return 503 {code:"ai_disabled"} before reaching Cloud Run, so
-//      no Gemini spend occurs. Absent/any-other-value means enabled (fail-open
-//      so a missing key never dark-ships the API).
-//   2. Per-IP rate limiting — a fixed-window counter in KV keyed on
-//      cf-connecting-ip. Shared across all Cloud Run instances (unlike the
-//      in-app limiter), so it actually bounds abuse. Approximate (KV is
-//      eventually consistent), which is fine for stopping sustained abuse.
-//
-// Both are backed by the API_STATE KV binding; if it is somehow absent the
-// worker still proxies (fails open on protection, never on availability).
-
+// Both API environments use this Worker, with separate rate limits and KV.
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -36,6 +19,7 @@ export default {
       "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
       "Access-Control-Allow-Headers": "Content-Type",
       "Access-Control-Max-Age": "86400",
+      Vary: "Origin",
     };
 
     // CORS preflight
@@ -45,53 +29,80 @@ export default {
 
     // /chat and /fit-finder forward to a Cloud Run service root. The MCP server
     // lives on the chat service at the /mcp path (CHAT_URL is a base URL).
-    const chatBase = env.CHAT_URL.replace(/\/$/, "");
+    const chatBase = env.CHAT_URL?.replace(/\/$/, "");
     const routes = {
       "/chat": env.CHAT_URL,
       "/fit-finder": env.FIT_FINDER_URL,
-      "/mcp": chatBase + "/mcp",
+      "/mcp": chatBase && chatBase + "/mcp",
     };
 
-    const target = routes[url.pathname];
-    if (!target) {
+    if (!Object.hasOwn(routes, url.pathname)) {
       return jsonError("Not found", 404, corsHeaders);
     }
 
-    // Edge protections (kill switch + rate limit). Backed by KV; if the binding
-    // is missing we fail open so availability never depends on it.
-    if (env.API_STATE) {
+    const target = routes[url.pathname];
+    const allowed = url.pathname === "/mcp" ? ["GET", "POST"] : ["POST"];
+    if (!allowed.includes(request.method)) {
+      return jsonError("Method not allowed", 405, {
+        ...corsHeaders,
+        Allow: allowed.join(", "),
+      });
+    }
+
+    const unavailable = () =>
+      jsonError(
+        "AI features are temporarily unavailable. Please try again later.",
+        503,
+        corsHeaders,
+        "ai_disabled",
+      );
+    const limited = (seconds) =>
+      jsonError(
+        "Rate limit exceeded. Please slow down and try again shortly.",
+        429,
+        corsHeaders,
+        "rate_limited",
+        seconds,
+      );
+    const ip = request.headers.get("cf-connecting-ip");
+    if (
+      !ip ||
+      !target ||
+      !env.ORIGIN_VERIFY_TOKEN ||
+      !env.API_STATE ||
+      !env.BURST_LIMIT
+    ) {
+      return unavailable();
+    }
+
+    try {
+      // Native per-location burst limiting keeps concurrent requests from
+      // relying on a non-atomic KV read, increment and write.
+      const verdict = await env.BURST_LIMIT.limit({ key: ip });
+      if (!verdict.success) return limited(60);
       const enabled = await env.API_STATE.get("ai_enabled");
-      if (enabled === "false") {
-        return jsonError(
-          "AI features are temporarily unavailable. Please try again later.",
-          503,
-          corsHeaders,
-          "ai_disabled"
-        );
-      }
+      if (enabled !== null && enabled !== "true") return unavailable();
 
       const limit = Number(env.RATE_LIMIT || "15");
       const windowSeconds = Number(env.RATE_WINDOW_SECONDS || "600");
-      const ip = request.headers.get("cf-connecting-ip") || "unknown";
-      const bucket = Math.floor(Date.now() / (windowSeconds * 1000));
+      const now = Math.floor(Date.now() / 1000);
+      const bucket = Math.floor(now / windowSeconds);
       const rateKey = "rl:" + ip + ":" + bucket;
-
-      const current = Number((await env.API_STATE.get(rateKey)) || "0");
-      if (current >= limit) {
-        return jsonError(
-          "Rate limit exceeded. Please slow down and try again shortly.",
-          429,
-          corsHeaders,
-          "rate_limited",
-          windowSeconds
-        );
+      const current = Number((await env.API_STATE.get(rateKey)) ?? "0");
+      if (!Number.isSafeInteger(current) || current < 0) return unavailable();
+      if (current >= limit)
+        return limited(windowSeconds - (now % windowSeconds));
+      try {
+        await env.API_STATE.put(rateKey, String(current + 1), {
+          expirationTtl: windowSeconds,
+        });
+      } catch (error) {
+        // KV rate-limits writes to one key. Keep the native burst guard
+        // active when two legitimate requests arrive in the same second.
+        if (!/429|too many requests/i.test(String(error))) throw error;
       }
-      // Best-effort increment. KV is eventually consistent, so this is an
-      // approximate limiter — good enough to stop sustained abuse. TTL expires
-      // the counter at the end of the window.
-      await env.API_STATE.put(rateKey, String(current + 1), {
-        expirationTtl: windowSeconds,
-      });
+    } catch {
+      return unavailable();
     }
 
     // Forward Content-Type, plus Accept for the MCP Streamable HTTP transport,
@@ -107,6 +118,7 @@ export default {
     // Forward request to the Cloud Run target
     const response = await fetch(target, {
       method: request.method,
+      redirect: "manual",
       headers: forwardHeaders,
       body: request.method !== "GET" ? request.body : undefined,
     });
@@ -114,6 +126,15 @@ export default {
     // Return response with CORS headers
     const newResponse = new Response(response.body, response);
     newResponse.headers.set("Access-Control-Allow-Origin", allowOrigin);
+    if (
+      !newResponse.headers
+        .get("Vary")
+        ?.split(/,\s*/)
+        .some((v) => v.toLowerCase() === "origin")
+    ) {
+      newResponse.headers.append("Vary", "Origin");
+    }
+    newResponse.headers.set("Cache-Control", "no-store");
     return newResponse;
   },
 };
