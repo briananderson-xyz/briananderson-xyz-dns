@@ -7,6 +7,22 @@ import re
 import sys
 
 
+# Never use arbitrary provider keys in public output. Values and resource
+# addresses stay private even when they are not marked sensitive by Terraform.
+DNS_FIELDS = {
+    "name", "zone_id", "type", "content", "data", "ttl", "priority",
+    "proxied", "settings", "tags", "comment", "private_routing",
+}
+
+
+def dns_fields(change):
+    before, after = change["before"], change["after"]
+    unknown = change.get("after_unknown") or {}
+    changed = [key for key in sorted(DNS_FIELDS)
+               if before.get(key) != after.get(key) or unknown.get(key) is True]
+    return ", ".join(changed) if changed else "provider metadata"
+
+
 def summarize(plan, revision):
     changes = collections.Counter()
     fingerprint = hashlib.sha256(revision.encode())
@@ -37,6 +53,8 @@ def summarize(plan, revision):
             label = "sensitivity labels only"
         elif resource["address"].startswith("module.dns_tunnel.cloudflare_zero_trust_access_policy.service_token["):
             label = "service token policy"
+        elif kind == "cloudflare_dns_record" and actions == ["update"]:
+            label += " (" + dns_fields(change) + ")"
         changes[label, action] += 1
         # Compare revision, addresses and proposed values without serializing
         # provider timestamps or the plan's run-specific metadata.

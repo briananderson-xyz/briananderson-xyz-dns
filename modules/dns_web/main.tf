@@ -16,5 +16,5 @@ resource "cloudflare_dns_record" "web" {
   content = each.value.value
   proxied = try(each.value.proxied, var.default_proxied)
   ttl     = try(each.value.ttl, var.default_ttl)
-  comment = try(each.value.comment, "Web record managed by Terraform")
+  comment = each.value.comment
 }
