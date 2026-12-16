@@ -30,3 +30,17 @@ class PlanTest(unittest.TestCase):
     def test_unknown_action_rejected(self):
         with self.assertRaises(ValueError):
             summary(["unrecognized"], "private")
+
+    def test_sensitivity_changes_are_distinct_from_record_changes(self):
+        result = io.StringIO()
+        record = {"content": "private-content"}
+        change = {
+            "type": "cloudflare_dns_record",
+            "address": "module.example.cloudflare_dns_record.example",
+            "change": {"actions": ["update"], "before": record, "after": record,
+                       "before_sensitive": {}, "after_sensitive": {"content": True}},
+        }
+        with contextlib.redirect_stdout(result):
+            summarize({"resource_changes": [change]}, "revision")
+        self.assertIn("sensitivity labels only update 1", result.getvalue())
+        self.assertNotIn("private-content", result.getvalue())
