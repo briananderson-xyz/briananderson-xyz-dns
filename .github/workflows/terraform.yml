@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       reviewed_digest:
-        description: "Leave empty to plan. To apply, enter the reviewed main plan digest."
+        description: "Recovery only. Leave blank to plan or enter the reviewed main digest to apply."
         required: false
         type: string
 
@@ -22,6 +22,9 @@ env:
 jobs:
   validate:
     name: DNS validation
+    outputs:
+      actions: ${{ steps.preview.outputs.actions }}
+      summary: ${{ steps.preview.outputs.summary }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -57,7 +60,69 @@ jobs:
       - run: terraform test -no-color
       - run: node --test tests/*.test.mjs
       - run: python3 -m unittest discover -s tests
-      - run: bash -n setup_oidc.sh && bash -n scripts/deploy.sh
+      - run: bash -n setup_oidc.sh && bash -n scripts/deploy.sh && bash -n scripts/preview.sh
+      - name: Preview proposed actions against the base configuration
+        id: preview
+        if: github.event_name != 'workflow_dispatch'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # PR checkout is GitHub's merge revision. On main compare the actual
+          # before and after commits to bind the preview to the merged tree.
+          scripts/preview.sh "$BASE" "$GITHUB_SHA" > "$RUNNER_TEMP/preview"
+          cat "$RUNNER_TEMP/preview" >> "$GITHUB_STEP_SUMMARY"
+          echo "summary=$(jq -Rs . < "$RUNNER_TEMP/preview")" >> "$GITHUB_OUTPUT"
+
+  comment:
+    name: Terraform plan comment
+    needs: validate
+    if: >-
+      !cancelled() && github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    concurrency:
+      group: dns-comment-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    steps:
+      # No checkout, cloud credentials or execution of pull request code.
+      - name: Update the current revision's preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          SUMMARY: ${{ needs.validate.outputs.summary }}
+          RESULT: ${{ needs.validate.result }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          test "$(gh api "$repo/pulls/$PR" --jq .head.sha)" = "$HEAD_SHA" || exit 0
+          {
+            echo '<!-- dns-terraform-plan -->'
+            echo '### Terraform plan preview'
+            echo
+            echo "Commit [$HEAD_SHA]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"
+            echo
+            if [[ "$RESULT" == success && -n "$SUMMARY" ]]; then
+              echo '~~~~'
+              jq -r . <<< "$SUMMARY"
+              echo '~~~~'
+              echo 'Mock providers compare the proposed merge with main. After merge, a locked live plan must match the previewed resource actions before automatic apply.'
+            else
+              echo 'Validation or planning failed. Check the linked run before merging.'
+            fi
+          } > comment.md
+          id=$(gh api --paginate "$repo/issues/$PR/comments" --jq '
+            .[] | select(.user.login == "github-actions[bot]" and
+              (.body | startswith("<!-- dns-terraform-plan -->"))) | .id' | head -n 1)
+          if [[ -n "$id" ]]; then
+            gh api --silent -X PATCH "$repo/issues/comments/$id" -F body=@comment.md
+          else
+            gh api --silent -X POST "$repo/issues/$PR/comments" -F body=@comment.md
+          fi
 
   deployment:
     name: DNS plan and deployment
@@ -71,13 +136,23 @@ jobs:
     permissions:
       contents: read
       id-token: write
+      pull-requests: read
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
       - name: Check main before requesting credentials
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" |
+              jq -e --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" '
+                any(.[]; .merged_at and .merge_commit_sha == $sha and
+                  .base.ref == "main" and .base.repo.full_name == $repo)'
+          fi
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git ls-remote --exit-code origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
       - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4
@@ -88,8 +163,9 @@ jobs:
         with:
           workload_identity_provider: ${{ secrets.DNS_WIF_PROVIDER }}
           service_account: ${{ secrets.DNS_WIF_SA_EMAIL }}
-      - name: Summarize changes and apply only a matching reviewed plan
+      - name: Check the fresh locked plan and apply matching changes
         env:
+          PREVIEW_ACTIONS: ${{ needs.validate.outputs.actions }}
           REVIEWED_DIGEST: ${{ inputs.reviewed_digest }}
           DNS_STATE_BUCKET: ${{ secrets.DNS_STATE_BUCKET }}
           TF_VAR_deployment: ${{ secrets.DNS_DEPLOYMENT }}

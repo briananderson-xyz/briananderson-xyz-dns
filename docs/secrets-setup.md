@@ -27,4 +27,19 @@ The provider accepts the repository and owner IDs, main ref, Terraform workflow 
 
 ## Deployment review
 
-Use the workflow summary and the source diff together. Investigate unexpected counts privately. For local troubleshooting use `terraform init -reconfigure -backend-config="bucket=$DNS_STATE_BUCKET" -lockfile=readonly` and `terraform plan -input=false -lock-timeout=5m -var-file="$PRIVATE_INPUTS"`. Never publish the plan or provider logs. When running the workflow manually, an empty digest requests a fresh summary.
+Review the PR diff and the action counts together. The preview uses example
+services and cannot detect live drift or changes to secret inputs. On merge
+the workflow recomputes the comparison on the exact before and after commits.
+Only the main job authenticates to Google Cloud, locks state and plans with
+production inputs. A matching set of resource addresses and actions allows
+automatic apply. The workflow checks main again before applying the saved file.
+
+If the live actions differ, investigate the private configuration and the
+main job summary. Prefer reconciling the source through another PR. For
+intentional differences, run **Terraform** manually on main with a blank
+digest, review the live summary, then run it again with that plan digest on
+the same revision. A changed digest or main commit stops recovery.
+
+For private troubleshooting, use `terraform init -reconfigure -backend-config="bucket=$DNS_STATE_BUCKET" -lockfile=readonly`
+and `terraform plan -input=false -lock-timeout=5m -var-file="$PRIVATE_INPUTS"`.
+Keep plan files and provider logs private.
