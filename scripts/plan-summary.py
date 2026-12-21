@@ -69,9 +69,38 @@ def summarize(plan, revision):
     return fingerprint.hexdigest()
 
 
+def preview(events):
+    plans = {event["@testrun"]: event["test_plan"]["resource_changes"]
+             for event in events if event["type"] == "test_plan"}
+    # Mock providers can generate computed Worker fields that Terraform
+    # subsequently wants to unset. Only subtract identical baseline changes.
+    baseline = {r["address"]: r["change"] for r in plans["baseline"]}
+    return {"resource_changes": [
+        r for r in plans["proposed"] if r["change"] != baseline.get(r["address"])
+    ]}
+
+
+def action_digest(plan):
+    # Compare exact instance addresses privately, including replacement order.
+    actions = sorted((r["address"], r["change"]["actions"])
+                     for r in plan["resource_changes"]
+                     if r["change"]["actions"] != ["no-op"])
+    return hashlib.sha256(json.dumps(actions).encode()).hexdigest()
+
+
 if __name__ == "__main__":
-    digest = summarize(json.load(sys.stdin), os.environ["GITHUB_SHA"])
-    print(f"Plan digest {digest}")
-    expected = os.getenv("REVIEWED_DIGEST", "")
-    if expected and digest != expected:
-        sys.exit("The reviewed plan changed. Review a new plan before applying.")
+    if sys.argv[1:] == ["--preview"]:
+        plan = preview(map(json.loads, sys.stdin))
+        summarize(plan, "preview")
+        if os.getenv("GITHUB_OUTPUT"):
+            with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+                print(f"actions={action_digest(plan)}", file=output)
+    else:
+        plan = json.load(sys.stdin)
+        digest = summarize(plan, os.environ["GITHUB_SHA"])
+        print(f"Plan digest {digest}")
+        if os.environ["GITHUB_EVENT_NAME"] == "push":
+            if action_digest(plan) != os.environ["PREVIEW_ACTIONS"]:
+                sys.exit("Live actions differ from the PR preview. Review the main plan before manual recovery.")
+        elif os.getenv("REVIEWED_DIGEST") and digest != os.environ["REVIEWED_DIGEST"]:
+            sys.exit("The reviewed plan changed. Review a new plan before applying.")

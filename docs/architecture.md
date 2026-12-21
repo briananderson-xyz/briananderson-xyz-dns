@@ -34,6 +34,12 @@ Check the status and header values separately when dev has pages awaiting public
 
 GCS stores Terraform state under the existing DNS prefix. The backend uses native locking. A deployment waits for the lock and running deployments finish before the next one starts. Investigate the lock owner before manual recovery.
 
-State files, plans and provider diagnostics can contain secrets, including values marked sensitive. Keep them private. The workflow uses a temporary directory for the plan and discards it on exit. For DNS updates, the summary lists changed fields from a fixed set of names. Public summaries omit resource instance keys, identifiers, values and provider output. When the resource values are identical and the sensitivity markers change, the summary groups those updates separately. A digest binds the intended resource changes to the main commit.
+State files, plans and provider diagnostics can contain secrets, including values marked sensitive. Keep them private. The workflow uses a temporary directory for the plan and discards it on exit. For DNS updates, the summary lists changed fields from a fixed set of names. Public summaries omit resource instance keys, identifiers, values and provider output. When the resource values are identical and the sensitivity markers change, the summary groups those updates separately. PR validation seeds temporary state from the base configuration using mock
+providers. A second plan against that base identifies mock provider noise.
+Only changes identical to that baseline are excluded from the proposed plan.
+The main workflow repeats this comparison after merge and checks the live
+plan against a fingerprint of the expected resource addresses and actions.
+Values can differ between example and private inputs. Manual recovery uses
+a separate digest that includes values and the main commit.
 
 The main workflow uses Google Workload Identity Federation for state access. Cloudflare still requires API credentials. See [credential setup](secrets-setup.md) for provisioning and access limits.

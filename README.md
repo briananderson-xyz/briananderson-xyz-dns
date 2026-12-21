@@ -17,9 +17,17 @@ python3 -m unittest discover -s tests
 
 ## Deploy
 
-Pull requests run local checks without a cloud identity. After a merge, the main workflow produces a locked Terraform plan. The public job summary contains resource types, action counts and a digest. Review any removals, replacements or unexpected updates before applying.
+Open a pull request against `main`. The required DNS validation check compares
+the proposed merge with its base using Terraform's mock providers and example
+inputs. Same-repository PRs receive one updated plan comment with action counts.
+Fork and Dependabot previews appear in the validation summary. No PR code
+receives cloud credentials. Review the source diff alongside the preview.
 
-Run **Terraform** on the same main revision with the reviewed digest to deploy. The job creates a fresh locked plan, compares its digest, checks the main revision again and applies that exact file. An empty digest produces a plan only. A changed plan or revision requires another review.
+Merging triggers a fresh, locked plan against production. If the live resource
+addresses and actions match the preview, the workflow applies that exact plan
+automatically. A difference or a newer main revision stops the deployment.
+The [recovery procedure](docs/secrets-setup.md#deployment-review) covers live
+drift and changes to private resources that example inputs cannot predict.
 
 ## Reference
 

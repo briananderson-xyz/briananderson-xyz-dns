@@ -35,9 +35,8 @@ terraform show -json "$tmp/plan" 2>"$tmp/show-errors" |
 terraform show -json "$tmp/plan" 2>"$tmp/show-errors" |
   python3 scripts/check-header-phase.py preflight
 
-if [[ -n "${REVIEWED_DIGEST:-}" ]]; then
-  test "$GITHUB_EVENT_NAME" = workflow_dispatch
+if [[ "$GITHUB_EVENT_NAME" == push || ( "$GITHUB_EVENT_NAME" == workflow_dispatch && -n "${REVIEWED_DIGEST:-}" ) ]]; then
   verify_revision
   quiet_tf apply -no-color -input=false -lock-timeout=5m "$tmp/plan"
-  echo "Applied the reviewed changes." >> "$GITHUB_STEP_SUMMARY"
+  echo "Applied the checked plan for this main revision." >> "$GITHUB_STEP_SUMMARY"
 fi
