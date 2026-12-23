@@ -70,6 +70,19 @@ module "dns_tunnel" {
   services    = var.deployment.services
 }
 
+module "public_tunnel" {
+  source   = "./modules/public_tunnel"
+  for_each = local.public_sites
+
+  account_id  = var.cloudflare_account_id
+  zone_id     = var.cloudflare_zone_id
+  domain      = "briananderson.xyz"
+  name        = each.key
+  hostname    = each.value.hostname
+  service_url = each.value.service_url
+  comment     = each.value.comment
+}
+
 module "mcp_gateway" {
   source = "./modules/mcp_gateway"
 
