@@ -55,3 +55,15 @@ resource "cloudflare_dns_record" "dmarc" {
   ttl     = try(var.mail_records.dmarc.ttl, 3600)
   comment = "DMARC record for email policy"
 }
+
+resource "cloudflare_dns_record" "sender" {
+  for_each = nonsensitive(toset(keys(var.mail_records.senders)))
+
+  zone_id = var.zone_id
+  name    = var.mail_records.senders[each.key].name
+  type    = var.mail_records.senders[each.key].type
+  content = var.mail_records.senders[each.key].value
+  proxied = false
+  ttl     = 1
+  comment = var.mail_records.senders[each.key].comment
+}

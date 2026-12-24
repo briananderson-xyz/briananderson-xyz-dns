@@ -78,6 +78,27 @@ locals {
       name  = "_dmarc"
       value = "v=DMARC1; p=none; rua=${join(",", [for address in var.deployment.reporting_addresses : "mailto:${address}"])}"
     }
+    # Services that send mail from their own name, so the main domain's mail is untouched.
+    senders = {
+      "abq-band-directory-dkim" = {
+        name    = "resend._domainkey.abqbanddirectory"
+        type    = "TXT"
+        value   = "p=MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQDV8LkF74yvLZW0RoNH5ZobVlAOIS8VobkGqtPb5zcZ5Jkh/+njh7srnhWjOmeUshBeBQInu0AnkoJTR5Kz2d57hkorDdYOJLW3Ef9ABvDMc+yMLLwPBkhqCXM0/jPVRJ5587jb7kmzCeLnkEMwg6+93v3eP6+kktjPLdLV1Y7akwIDAQAB"
+        comment = "ABQ Band Directory mail signature"
+      }
+      "abq-band-directory-send" = {
+        name    = "send.abqbanddirectory"
+        type    = "CNAME"
+        value   = "send.forge.rmta.net"
+        comment = "ABQ Band Directory outgoing mail"
+      }
+      "abq-band-directory-rsend" = {
+        name    = "rsend.abqbanddirectory"
+        type    = "CNAME"
+        value   = "rsend.forge.rmta.net"
+        comment = "ABQ Band Directory outgoing mail"
+      }
+    }
   }
 
   verification_records = {
