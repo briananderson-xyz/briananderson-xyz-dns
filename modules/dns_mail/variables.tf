@@ -22,5 +22,11 @@ variable "mail_records" {
       name  = string
       value = string
     }), null)
+    senders = optional(map(object({
+      name    = string
+      type    = string
+      value   = string
+      comment = string
+    })), {})
   })
 }

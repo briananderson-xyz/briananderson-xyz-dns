@@ -45,6 +45,11 @@ run "safe_records" {
   }
 
   assert {
+    condition     = alltrue([for r in values(local.mail_records.senders) : contains(["TXT", "CNAME"], r.type) && !contains(["@", "_dmarc", "google._domainkey"], r.name)])
+    error_message = "A sending service must never change the main domain's own mail records."
+  }
+
+  assert {
     condition     = alltrue([for r in values(local.web_records) : r.name != "home" && !strcontains(r.value, "your-ddns-service")])
     error_message = "A placeholder must never be published."
   }
