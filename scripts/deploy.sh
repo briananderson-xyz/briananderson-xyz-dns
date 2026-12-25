@@ -39,4 +39,7 @@ if [[ "$GITHUB_EVENT_NAME" == push || ( "$GITHUB_EVENT_NAME" == workflow_dispatc
   verify_revision
   quiet_tf apply -no-color -input=false -lock-timeout=5m "$tmp/plan"
   echo "Applied the checked plan for this main revision." >> "$GITHUB_STEP_SUMMARY"
+  # Name servers are public. The registrar needs them before a new domain works.
+  terraform output -json name_servers 2>"$tmp/show-errors" |
+    jq -r 'to_entries[] | "Name servers for \(.key): \(.value | join(" "))"' | tee -a "$GITHUB_STEP_SUMMARY"
 fi

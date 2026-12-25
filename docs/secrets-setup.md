@@ -13,7 +13,7 @@ Keep private files outside the repository. Start from the [example inputs](../te
 | MCP_GATEWAY_TOKEN | Gateway authentication |
 | ORIGIN_VERIFY_TOKEN_PROD, ORIGIN_VERIFY_TOKEN_DEV | Distinct shared secrets for the corresponding Cloud Run services |
 
-Cloudflare access must cover the managed DNS zone, zone settings, redirects, Worker routes, scripts, KV, tunnels, Access applications, policies and service tokens. Cloudflare lists Zone Transform Rules Write and Account Rulesets Read for [response header transforms](https://developers.cloudflare.com/terraform/additional-configurations/transform-rules/#create-a-response-header-transform-rule). Limit the token to the intended account and zone. If a token is exposed, revoke it at the issuer and replace it everywhere it was used. Changing a GitHub secret alone leaves the old credential valid.
+Cloudflare access must cover every managed DNS zone. Adding a domain also needs Zone Edit on all zones in the account. The token covers zone settings, redirects, Worker routes, scripts, KV, tunnels, Access applications, policies and service tokens. Cloudflare lists Zone Transform Rules Write and Account Rulesets Read for [response header transforms](https://developers.cloudflare.com/terraform/additional-configurations/transform-rules/#create-a-response-header-transform-rule). Limit the token to the intended account and zone. If a token is exposed, revoke it at the issuer and replace it everywhere it was used. Changing a GitHub secret alone leaves the old credential valid.
 
 The deployment input also contains the two DMARC report destinations and the hosting verification record. These TXT values are visible through public DNS.
 

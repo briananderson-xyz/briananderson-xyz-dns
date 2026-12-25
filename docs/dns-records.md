@@ -13,3 +13,9 @@ A service that sends its own mail uses a name of its own, listed under `senders`
 ## Changes
 
 Check ownership of every target before adding a record. Remove obsolete aliases and avoid example hostnames in deployed records. TTL 1 selects automatic TTL in Cloudflare. Verify NS delegation and mail records against the authoritative nameservers after deployment.
+
+## Adding a domain
+
+The `domain` module creates the zone. After the first deployment the workflow summary lists its two name servers. Enter them at the registrar in place of the registrar's own. Cloudflare checks for the change and then issues the certificate, so the addresses answer over HTTPS only after that.
+
+`bands.directory` shows one page listing the cities. Each city's directory has its own subdomain, starting with `abq`.

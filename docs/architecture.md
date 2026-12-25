@@ -11,7 +11,9 @@ The root configuration wires public DNS records from `records.tf` and private de
 | zone_settings | HTTPS enforcement, redirects and static website security headers |
 | api_worker | Separate dev and production API routes, limits and KV namespaces |
 | dns_tunnel | Shared tunnel with an explicit catch-all 404 and service-specific Access policies |
-| public_tunnel | One tunnel and one public hostname per website, with no Access policy |
+| public_tunnel | One tunnel per website, with no Access policy. A site can answer at addresses in other domains too |
+| domain | A domain registered elsewhere: its zone, HTTPS enforcement and records that say it sends no mail |
+| placeholder | One self-contained page for a domain's root and www, served by a Worker |
 | mcp_gateway | Bearer-authenticated gateway with private routing and an allowlist of forwarded headers |
 
 The website’s public MCP endpoint runs through the API Worker. The separate gateway serves configured private services. The gateway receives an empty route map by default. A change to that map needs a private input, especially when it contains authentication headers.
