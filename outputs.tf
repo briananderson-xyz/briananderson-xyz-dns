@@ -80,3 +80,8 @@ output "api_state_kv_namespace_id_dev" {
   description = "KV namespace id for the dev api worker (rate limit + AI kill switch)"
   value       = module.api_worker_dev.kv_namespace_id
 }
+
+output "name_servers" {
+  description = "Name servers to enter at the registrar, by domain"
+  value       = { (local.bands_domain) = module.bands_directory.name_servers }
+}

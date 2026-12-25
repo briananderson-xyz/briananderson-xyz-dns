@@ -116,13 +116,17 @@ locals {
     }
   }
 
+  # The root shows a page listing the cities. Each city's directory has a subdomain.
+  bands_domain        = "bands.directory"
+  band_directory_host = "abq.${local.bands_domain}"
+
   # Public websites served through their own tunnels. Anyone can visit these.
   # Private services belong on the shared tunnel, which requires Access.
   public_sites = {
     "abq-band-directory" = {
       hostname    = "abqbanddirectory"
       service_url = "http://app:3000"
-      comment     = "ABQ Band Directory preview"
+      comment     = "ABQ Band Directory"
     }
   }
 }
