@@ -78,6 +78,8 @@ locals {
       name  = "_dmarc"
       value = "v=DMARC1; p=none; rua=${join(",", [for address in var.deployment.reporting_addresses : "mailto:${address}"])}"
     }
+    # Services that send mail from their own name, so the main domain's mail is untouched.
+    senders = {}
   }
 
   verification_records = {
