@@ -32,7 +32,7 @@ def summarize(plan, revision):
         if actions == ["no-op"]:
             continue
         if actions not in (["create"], ["update"], ["delete"], ["read"],
-                           ["delete", "create"], ["create", "delete"]):
+                           ["delete", "create"], ["create", "delete"], ["forget"]):
             raise ValueError("Unsupported change")
         kind = resource["type"]
         if not re.fullmatch(r"(cloudflare|random)_[a-z0-9_]+", kind):

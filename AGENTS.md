@@ -27,11 +27,11 @@ This file defines rules for any AI agent (Copilot, Claude, Cursor, Codex, etc.) 
 
 ## Project Context
 
-This is a public-facing Terraform project managing DNS records for `briananderson.xyz` and `bands.directory` via Cloudflare. The repository is meant to be a portfolio showcase — all code is public, all secrets must stay out of git.
+This is a public-facing Terraform project managing DNS records for `briananderson.xyz` via Cloudflare. The repository is meant to be a portfolio showcase — all code is public, all secrets must stay out of git.
 
 ## Project Structure
 
-- `modules/` — Reusable Terraform modules (dns_web, dns_mail, dns_homelab, dns_verification, api_worker, zone_settings, dns_tunnel, public_tunnel, domain, placeholder, mcp_gateway)
+- `modules/` — Reusable Terraform modules (dns_web, dns_mail, dns_homelab, dns_verification, api_worker, zone_settings, dns_tunnel, public_tunnel, mcp_gateway)
 - `docs/` — Project documentation
 - `.github/workflows/` — CI/CD pipeline (single workflow: `terraform.yml`)
 - Root `.tf` files — Terraform configuration (main, variables, outputs, backend, provider, records, terraform)

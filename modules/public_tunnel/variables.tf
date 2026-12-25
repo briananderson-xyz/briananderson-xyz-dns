@@ -37,9 +37,3 @@ variable "comment" {
   type        = string
   description = "What the record is for"
 }
-
-variable "other_addresses" {
-  type        = map(string)
-  description = "Full hostnames in other domains that show the same site, each with its zone ID"
-  default     = {}
-}

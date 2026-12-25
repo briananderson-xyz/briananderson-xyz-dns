@@ -7,7 +7,6 @@ import sys
 
 PHASE = "http_response_headers_transform"
 RESOURCE = "module.zone_settings.cloudflare_ruleset.site_headers"
-ZONE = "cloudflare_zone.domain"
 
 
 def check_phase(zone, token):
@@ -33,8 +32,6 @@ def check_phase(zone, token):
 
 def apply_error(output):
     # Terraform diagnostics include private URLs and identifiers. Only emit fixed strings.
-    if ZONE in output and re.search(r"\b(401|403)\b|authentication error|not authorized|permission", output, re.I):
-        return "Cloudflare refused to add a domain. The token needs Zone Edit on all zones in the account."
     if RESOURCE not in output:
         return "Terraform apply failed."
     if re.search(r"\b(401|403)\b|authentication error|not authorized|permission denied", output, re.I):

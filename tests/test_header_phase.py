@@ -27,7 +27,4 @@ class HeaderPhaseTest(unittest.TestCase):
             error = module["apply_error"](module["RESOURCE"] + "\nprivate data " + diagnostic)
             self.assertIn(expected, error)
             self.assertNotIn("private", error)
-        error = module["apply_error"](module["ZONE"] + "\nprivate data 403 Forbidden")
-        self.assertIn("Zone Edit", error)
-        self.assertNotIn("private", error)
         self.assertEqual(module["apply_error"]("403 unrelated service"), "Terraform apply failed.")

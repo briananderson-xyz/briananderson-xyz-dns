@@ -81,24 +81,6 @@ module "public_tunnel" {
   hostname    = each.value.hostname
   service_url = each.value.service_url
   comment     = each.value.comment
-
-  other_addresses = each.key == "abq-band-directory" ? { (local.band_directory_host) = module.bands_directory.zone_id } : {}
-}
-
-module "bands_directory" {
-  source = "./modules/domain"
-
-  account_id = var.cloudflare_account_id
-  name       = local.bands_domain
-}
-
-module "bands_directory_page" {
-  source = "./modules/placeholder"
-
-  account_id  = var.cloudflare_account_id
-  zone_id     = module.bands_directory.zone_id
-  domain      = local.bands_domain
-  script_name = "bands-directory-page"
 }
 
 module "mcp_gateway" {
@@ -110,4 +92,13 @@ module "mcp_gateway" {
   domain       = "briananderson.xyz"
   bearer_token = var.mcp_gateway_bearer_token
   routes       = var.mcp_gateway_routes
+}
+
+# bands.directory has a repository of its own now. Forget the domain here without touching it.
+removed {
+  from = module.bands_directory.cloudflare_zone.domain
+
+  lifecycle {
+    destroy = false
+  }
 }
