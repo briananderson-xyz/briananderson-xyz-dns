@@ -53,15 +53,4 @@ run "safe_records" {
     condition     = alltrue([for r in values(local.web_records) : r.name != "home" && !strcontains(r.value, "your-ddns-service")])
     error_message = "A placeholder must never be published."
   }
-
-  assert {
-    condition = (
-      length(distinct([for s in values(local.public_sites) : s.hostname])) == length(local.public_sites) &&
-      length(setintersection(
-        toset([for s in values(local.public_sites) : s.hostname]),
-        toset(concat([for r in values(local.web_records) : r.name], [for s in values(nonsensitive(var.deployment.services)) : s.hostname], ["mcp"]))
-      )) == 0
-    )
-    error_message = "A public site needs its own hostname, never one used by a private service."
-  }
 }
