@@ -20,14 +20,16 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "site" {
   tunnel_id  = cloudflare_zero_trust_tunnel_cloudflared.site.id
 
   config = {
-    ingress = concat(
-      [for name in concat(["${var.hostname}.${var.domain}"], sort(keys(var.other_addresses))) : {
-        hostname = name
+    ingress = [
+      {
+        hostname = "${var.hostname}.${var.domain}"
         service  = var.service_url
-      }],
-      # Catch-all rule (required by Cloudflare)
-      [{ hostname = null, service = "http_status:404" }],
-    )
+      },
+      {
+        # Catch-all rule (required by Cloudflare)
+        service = "http_status:404"
+      },
+    ]
   }
 }
 
@@ -41,20 +43,5 @@ resource "cloudflare_dns_record" "site" {
   comment = var.comment
 
   # Publish the name only once the tunnel knows where to send it.
-  depends_on = [cloudflare_zero_trust_tunnel_cloudflared_config.site]
-}
-
-# The same site at addresses in other domains.
-resource "cloudflare_dns_record" "other" {
-  for_each = var.other_addresses
-
-  zone_id = each.value
-  name    = each.key
-  type    = "CNAME"
-  content = "${cloudflare_zero_trust_tunnel_cloudflared.site.id}.cfargotunnel.com"
-  proxied = true
-  ttl     = 1
-  comment = var.comment
-
   depends_on = [cloudflare_zero_trust_tunnel_cloudflared_config.site]
 }

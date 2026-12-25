@@ -1,4 +1,4 @@
-# DNS and edge services for briananderson.xyz and bands.directory
+# DNS and edge services for briananderson.xyz
 
 Terraform manages Cloudflare DNS, mail authentication, HTTPS redirects, two API Workers and a private service gateway. The public configuration shows how the pieces fit together. Origins, private routes, allowed identities and deployment credentials come from private inputs.
 

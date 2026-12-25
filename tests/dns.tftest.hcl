@@ -65,12 +65,3 @@ run "safe_records" {
     error_message = "A public site needs its own hostname, never one used by a private service."
   }
 }
-
-run "band_directory_addresses" {
-  command = plan
-
-  assert {
-    condition     = [for rule in module.public_tunnel["abq-band-directory"].ingress : rule.service] == ["http://app:3000", "http://app:3000", "http_status:404"]
-    error_message = "The old and new addresses must reach the same site, with everything else refused."
-  }
-}
