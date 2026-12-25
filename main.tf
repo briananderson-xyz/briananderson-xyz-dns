@@ -70,19 +70,6 @@ module "dns_tunnel" {
   services    = var.deployment.services
 }
 
-module "public_tunnel" {
-  source   = "./modules/public_tunnel"
-  for_each = local.public_sites
-
-  account_id  = var.cloudflare_account_id
-  zone_id     = var.cloudflare_zone_id
-  domain      = "briananderson.xyz"
-  name        = each.key
-  hostname    = each.value.hostname
-  service_url = each.value.service_url
-  comment     = each.value.comment
-}
-
 module "mcp_gateway" {
   source = "./modules/mcp_gateway"
 
@@ -92,13 +79,4 @@ module "mcp_gateway" {
   domain       = "briananderson.xyz"
   bearer_token = var.mcp_gateway_bearer_token
   routes       = var.mcp_gateway_routes
-}
-
-# bands.directory has a repository of its own now. Forget the domain here without touching it.
-removed {
-  from = module.bands_directory.cloudflare_zone.domain
-
-  lifecycle {
-    destroy = false
-  }
 }

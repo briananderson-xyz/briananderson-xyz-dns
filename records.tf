@@ -115,14 +115,4 @@ locals {
       comment = "ACME challenge for API SSL"
     }
   }
-
-  # Public websites served through their own tunnels. Anyone can visit these.
-  # Private services belong on the shared tunnel, which requires Access.
-  public_sites = {
-    "abq-band-directory" = {
-      hostname    = "abqbanddirectory"
-      service_url = "http://app:3000"
-      comment     = "ABQ Band Directory preview"
-    }
-  }
 }

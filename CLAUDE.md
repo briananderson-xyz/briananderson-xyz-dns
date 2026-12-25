@@ -31,7 +31,7 @@ This is a public-facing Terraform project managing DNS records for `briananderso
 
 ## Project Structure
 
-- `modules/` — Reusable Terraform modules (dns_web, dns_mail, dns_homelab, dns_verification, api_worker, zone_settings, dns_tunnel, public_tunnel, mcp_gateway)
+- `modules/` — Reusable Terraform modules (dns_web, dns_mail, dns_homelab, dns_verification, api_worker, zone_settings, dns_tunnel, mcp_gateway)
 - `docs/` — Project documentation
 - `.github/workflows/` — CI/CD pipeline (single workflow: `terraform.yml`)
 - Root `.tf` files — Terraform configuration (main, variables, outputs, backend, provider, records, terraform)
